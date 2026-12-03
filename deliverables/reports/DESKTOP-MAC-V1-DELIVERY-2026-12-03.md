@@ -62,7 +62,7 @@ tsconfig.json   追加 "exclude": ["node_modules", "desktop/web"]（见「6.2」
 
 ```
 $ cd desktop/daemon && ./.venv/bin/python -m pytest -q
-67 passed in 32.52s
+68 passed
 
 $ cd pc-bridge && ../desktop/daemon/.venv/bin/python -m pytest -q
 70 passed in 23.80s          # 仓库现有 pc-bridge 全量用例（任务书写的 48 已增长为 70），0 失败
@@ -253,6 +253,22 @@ cat ~/.jarvis-desktop/token          # 首次启动自动生成，权限 0600
 2. 安装 `codex` / `claude` 后回归两个适配器（当前 `missing`）。
 3. V1 仅回环监听；如需手机直连，建议在 V2 引入配对码 + TLS 隧道，而不是放开 `0.0.0.0`。
 4. Windows 端与 Tauri 2 套壳：协议已就绪（同源静态 + `/api/v1`），待后续里程碑。
+
+---
+
+## 附录 B：独立应用仓库
+
+按操作者后续指示，桌面应用已单独建仓并上传（不含父仓库其余内容）：
+
+| 项目 | 值 |
+| --- | --- |
+| 仓库 | `marcuslong0618/jarvis-desktop`（**private**，默认分支 `main`） |
+| 内容 | `daemon/` · `web/` · `mac/` · `README.md`（中文仓库说明，395 行）· `LICENSE` · `NOTICE` · `.gitignore` |
+| 提交 | `bbdaabb`（初次导入 63 文件 / 13,263 行）→ `dcbaaba`（占位提示路径按布局推导） |
+| 克隆验证 | 新机器 `git clone` 后 `pytest` **68 passed**、脚本语法检查通过、守护进程可从克隆直接启动并通过 `/health` |
+
+`README.md` 的接口表已用脚本与代码注册路径做集合比对：28 组「方法 + 路径」完全一致，无缺无多。
+仓库当前为私有；如需公开：`gh repo edit marcuslong0618/jarvis-desktop --visibility public`。
 
 ---
 
