@@ -227,4 +227,4 @@ cat ~/.jarvis-desktop/token          # 首次启动自动生成，权限 0600
 * 远程分支：`origin/feat/mac-desktop-v1`（`git push -u origin feat/mac-desktop-v1` 成功，新建远程分支）
 * 推送前扫描：凭据/个人路径/`settings_config` 值 **0 命中**；16 处 `sk-`/`AIza`/`ghp_` 命中全部为 `sk-demo-*`、`AIzaFake*`、`ghp_FakeFake*` 合成夹具与脱敏正则本身
 * 特性 commit SHA：`06cf9d4c7ffc9b113d533c3b98c405544a17486f`
-* 收尾 commit SHA：`紧随其后的 `docs(desktop)` 收尾提交（见 `git log --oneline -2`）`
+* 收尾 commit：`docs(desktop): record push receipt ...`（本文件所在的最后一次提交，`git log -1 --format=%H` 即为该 SHA）
