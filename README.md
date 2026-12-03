@@ -9,6 +9,15 @@
 
 > 本页是开发进度快照，**不是实时数据**。更新日期 2026-11-25，基于提交 `14e7250`。状态以仓库代码和测试为准，没做的不写成已做。
 
+## 社区参与
+
+本仓库是公开快照，欢迎试用、提建议与贡献代码：
+
+- **报 Bug / 提功能建议**：[Issues](https://github.com/2642086672/JarvisAI-public/issues)（有模板）。
+- **开放讨论**：[Discussions](https://github.com/2642086672/JarvisAI-public/discussions)。
+- **贡献代码**：Fork 后拉分支提 PR，流程与硬性约束见 [CONTRIBUTING.md](CONTRIBUTING.md)。被采纳的改动会同步回主仓库。
+- **许可**：代码与文档采用 [Apache-2.0](LICENSE)；个人记忆数据与 JarvisAI 品牌不在许可范围内、保留所有权利（见 [NOTICE](NOTICE)），fork 或再分发前请先移除这些内容。
+
 ---
 
 ## 开发进度
