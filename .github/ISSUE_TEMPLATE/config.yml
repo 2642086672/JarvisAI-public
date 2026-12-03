@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 开放讨论（用法 / 架构 / 路线）
+    url: https://github.com/2642086672/JarvisAI-public/discussions
+    about: 不是 Bug 也不是具体功能建议的话题，请去 Discussions。
