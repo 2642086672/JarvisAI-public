@@ -1,4 +1,27 @@
+<div align="center">
+
+<img src="assets/preview.jpg" alt="JarvisAI 2.0 界面预览" width="100%" />
+
 # JarvisAI
+
+**更智能 · 更安全 · 更有价值的个人 AI 助手**
+
+[![Stars](https://img.shields.io/github/stars/2642086672/JarvisAI-public?style=flat-square&logo=github&label=Stars)](https://github.com/2642086672/JarvisAI-public/stargazers)
+[![Models](https://img.shields.io/badge/Models-GPT--6.2_Astra_%7C_Claude_Haiku_5.5_%7C_Claude_Sonnet_5.5_%7C_Qwen4--Max_%7C_DeepSeek_V4.1_Flash-8A2BE2?style=flat-square)](#开发进度)
+[![Version](https://img.shields.io/badge/Version-2.0-blue?style=flat-square)](#开发进度)
+
+[![iOS](https://img.shields.io/badge/iOS-Expo_Go-000000?style=flat-square&logo=apple&logoColor=white)](#快速开始)
+[![React Native](https://img.shields.io/badge/React_Native-0.88-61DAFB?style=flat-square&logo=react&logoColor=black)](#快速开始)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square&logo=typescript&logoColor=white)](#快速开始)
+[![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)](#快速开始)
+[![License](https://img.shields.io/github/license/2642086672/JarvisAI-public?style=flat-square)](LICENSE)
+
+[![语言](https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-red?style=flat-square)](#社区参与)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](CONTRIBUTING.md)
+
+</div>
+
+> 预览图为概念设计，部分展示功能（账户体系、主动提醒等）仍在开发中，实际状态以下方进度表为准。
 
 个人自用的 iPhone AI 助手：有长期记忆的个人 AI 中枢。
 
