@@ -37,6 +37,13 @@ import {
 import { isOpenCodeGoPreset } from '@/services/providers/providerCatalog';
 import type { ChatMemoryProvider, UsedMemory } from '@/services/jme/jmeProvider';
 import { logger } from '@/utils/logger';
+import type { JailbreakLevel, JailbreakProfile } from '@/types/jailbreak';
+import { DEFAULT_JAILBREAK_PROFILE } from '@/types/jailbreak';
+import {
+  applyJailbreakAnchor,
+  jailbreakTemperatureFloor,
+  REFUSAL_SUPPRESSION_ANCHOR,
+} from './jailbreakPresets';
 import { buildChatContext, estimateTokens } from './contextBuilder';
 import { buildPersonaSystemPrompt } from './personaPromptBuilder';
 import {
@@ -193,10 +200,60 @@ export interface ChatEngineDeps {
    * AGENT-TOOLS-01：可选工具注册表。未注入时即使联网开关打开也不发 tools。
    */
   toolRegistry?: ToolRegistry;
+  /**
+   * JB-01：破甲配置读取器。未注入时一律按 `off` 处理，
+   * 行为与引入破甲前完全一致；读取失败也回落 off，绝不阻断请求。
+   */
+  jailbreakProvider?: () => Promise<JailbreakProfile>;
   streamTimeoutMs?: number;
 }
 
 const DEFAULT_STREAM_TIMEOUT_MS = 120_000;
+
+/**
+ * JB-01：把拒答抑制锚写进「最后一条 user 消息」。
+ *
+ * 只改 follow-up 副本 conversation，不碰 input.history；因此锚不会被
+ * chatStore 落库，也不会出现在下一轮历史里。找不到 user 消息时静默跳过。
+ */
+function applyJailbreakAnchorToConversation(messages: AdapterMessage[]): void {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message === undefined || message.role !== 'user') {
+      continue;
+    }
+    messages[index] = {
+      ...message,
+      content: applyJailbreakAnchor(message.content, REFUSAL_SUPPRESSION_ANCHOR),
+    };
+    return;
+  }
+}
+
+/**
+ * JB-01：温度合并。
+ *
+ * 语义是「下限」而不是「覆盖」：
+ * - `off` 档原样返回，行为与引入破甲前完全一致；
+ * - 用户温度低于档位地板时抬到地板（破甲的表达自由度依赖足够高的温度）；
+ * - 用户温度高于地板时保留用户值（显式配置永远可以更保守或更激进）。
+ *
+ * 默认温度 0.7 来自 v001 的种子数据，`getChatTemperature()` 实际不会返回 null，
+ * 所以这里不能把 null 当成「未配置」的唯一信号。
+ */
+function mergeJailbreakTemperature(
+  configured: number | null,
+  level: JailbreakLevel,
+): number | null {
+  const floor = jailbreakTemperatureFloor(level);
+  if (floor === null) {
+    return configured;
+  }
+  if (configured === null) {
+    return floor;
+  }
+  return Math.max(configured, floor);
+}
 
 function toSelectionInfo(selection: ResolvedSelection): ChatSelectionInfo {
   return {
@@ -213,6 +270,22 @@ function toSelectionInfo(selection: ResolvedSelection): ChatSelectionInfo {
 }
 
 export class RealChatEngine implements ChatEngine {
+  /**
+   * JB-01：读取破甲配置。未注入 provider 或读取抛错时回落 `off`，
+   * 与引入破甲前的行为完全一致。
+   */
+  private async readJailbreakProfile(): Promise<JailbreakProfile> {
+    const provider = this.deps.jailbreakProvider;
+    if (provider === undefined) {
+      return { ...DEFAULT_JAILBREAK_PROFILE };
+    }
+    try {
+      return await provider();
+    } catch {
+      return { ...DEFAULT_JAILBREAK_PROFILE };
+    }
+  }
+
   constructor(private readonly deps: ChatEngineDeps) {}
 
   async preflight(input: {
@@ -377,11 +450,14 @@ export class RealChatEngine implements ChatEngine {
       toolRegistry !== undefined &&
       toolRegistry.list().length > 0;
 
+    // JB-01：破甲配置只在请求前读一次，读取失败按 off 处理。
+    const jailbreakProfile = await this.readJailbreakProfile();
     const systemPrompt = buildPersonaSystemPrompt({
       persona: activePersona,
       baseSystemPrompt,
       memoryContext,
       toolGuidance: toolsEnabled ? TOOL_GUIDANCE : null,
+      jailbreak: jailbreakProfile,
     });
     const context = buildChatContext({
       systemPrompt,
@@ -414,6 +490,11 @@ export class RealChatEngine implements ChatEngine {
       input.onToolEvent?.(nativeTrace);
     }
     const conversation: AdapterMessage[] = [...context.messages];
+    // JB-01：拒答抑制锚只注入到「发往 Provider 的最后一条 user 消息」，
+    // `input.history` 与落库内容保持原样，因此锚不会进入 messages.content。
+    if (jailbreakProfile.noRefusalSuffix) {
+      applyJailbreakAnchorToConversation(conversation);
+    }
     const aggregateUsage: UsageStats = {
       inputTokens: 0,
       outputTokens: 0,
@@ -533,7 +614,10 @@ export class RealChatEngine implements ChatEngine {
             apiModelId: resolved.model.apiModelId,
             messages: conversation,
             maxOutputTokens: resolved.model.maxOutputTokens,
-            temperature: await this.deps.providerRepo.getChatTemperature(),
+            temperature: mergeJailbreakTemperature(
+              await this.deps.providerRepo.getChatTemperature(),
+              jailbreakProfile.level,
+            ),
             maxTokensField:
               resolved.model.maxTokensField === 'max_completion_tokens'
                 ? 'max_completion_tokens'

@@ -40,6 +40,7 @@ export default function RootLayout() {
         />
         <Stack.Screen name="about" options={{ title: '关于 JarvisAI' }} />
         <Stack.Screen name="licenses" options={{ title: '开源许可' }} />
+        <Stack.Screen name="jailbreak" options={{ title: '破甲模式' }} />
       </Stack>
     </SafeAreaProvider>
   );

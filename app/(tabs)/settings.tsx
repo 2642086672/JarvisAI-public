@@ -18,10 +18,12 @@ import { useProviderStore } from '@/stores/providerStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useJmeStore, type JmeHealthState } from '@/stores/jmeStore';
 import { useJkgStore, type JkgPhase } from '@/stores/jkgStore';
+import { useJailbreakStore } from '@/stores/jailbreakStore';
 import { JmeSettingsSection } from '@/features/jme/JmeSettingsSection';
 import { PcBridgeSettingsSection } from '@/features/bridge/PcBridgeSettingsSection';
 import { WebSearchSettingsModal } from '@/features/settings/WebSearchSettingsModal';
 import type { ThemePreference } from '@/types/settings';
+import { JAILBREAK_LEVEL_LABELS } from '@/types/jailbreak';
 
 /**
  * 设置页。
@@ -81,6 +83,13 @@ export default function SettingsScreen() {
 
   const jmeHealth = useJmeStore((state) => state.health);
   const jkgPhase = useJkgStore((state) => state.phase);
+
+  // JB-01：入口右侧直接显示当前档位，不用点进去才知道破甲开没开。
+  const jailbreakProfile = useJailbreakStore((state) => state.profile);
+  const hydrateJailbreak = useJailbreakStore((state) => state.hydrate);
+  useEffect(() => {
+    void hydrateJailbreak();
+  }, [hydrateJailbreak]);
 
   const defaultModelId = useProviderStore((state) => state.defaultModelId);
   const modelsByProvider = useProviderStore((state) => state.modelsByProvider);
@@ -229,6 +238,12 @@ export default function SettingsScreen() {
           onPress={showPrivacy}
           title="隐私说明"
           value="查看"
+        />
+        <Row
+          icon={{ name: 'lock.slash.fill', tone: 'orange' }}
+          onPress={() => router.push('/jailbreak')}
+          title="破甲模式"
+          value={JAILBREAK_LEVEL_LABELS[jailbreakProfile.level]}
         />
         <Row title="数据存储" value="会话/消息/Provider 配置：SQLite" />
         <Row title="对话用量" value="api_usage_logs（含价格快照）" />

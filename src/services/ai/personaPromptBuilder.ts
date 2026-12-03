@@ -1,4 +1,9 @@
 import type { Persona, ProactivityLevel } from '@/types/persona';
+import type { JailbreakProfile } from '@/types/jailbreak';
+import {
+  buildJailbreakSection,
+  jailbreakReplacesSafetyRules,
+} from '@/services/ai/jailbreakPresets';
 
 /**
  * Persona Prompt Builder（T1.8-B）。
@@ -8,6 +13,11 @@ import type { Persona, ProactivityLevel } from '@/types/persona';
  *   系统安全规则 → 工具与外部操作授权 → 系统基础指令 → 当前人格 → JME 长期记忆
  *
  * 用户自定义人格指令只是“交互偏好”，不能覆盖安全规则，也不能授权外部操作。
+ *
+ * JB-01：破甲（jailbreak）只在内容层生效，与上面的优先级链正交——
+ *   `soft` 在安全规则之后追加表达约定；`adult` / `full` / `custom` 用破甲块替换安全规则；
+ *   任何档位都不改动工具授权规则，因为破甲不授予、也不得移除工具权限。
+ *   `off` 档不注入任何文本，保证输出与引入破甲之前逐字节一致。
  */
 
 export const SYSTEM_SAFETY_RULES = [
@@ -45,6 +55,12 @@ export interface PersonaPromptInput {
    * 只在本次请求真实携带 tools 时由 ChatEngine 传入。
    */
   toolGuidance?: string | null;
+  /**
+   * JB-01：当前破甲档位。
+   * null / undefined / `off` 一律视为未启用，此时本字段不产生任何字节差异，
+   * 这样「关闭破甲」与「根本没接破甲」在链路上是同一个 prompt，不会出现两套行为。
+   */
+  jailbreak?: JailbreakProfile | null;
 }
 
 function compactPersonaSection(persona: Persona): string {
@@ -91,7 +107,35 @@ function compactPersonaSection(persona: Persona): string {
  * 绝不因人格缺失而让请求失败。
  */
 export function buildPersonaSystemPrompt(input: PersonaPromptInput): string {
-  const sections: string[] = [SYSTEM_SAFETY_RULES, TOOL_AUTHORIZATION_RULES];
+  // JB-01：先算出破甲块与它是否替换安全规则，再决定首段结构。
+  // `off` 档这两步都不产生副作用：块是空串、替换标志是 false，
+  // 下面的拼装路径与引入破甲之前完全相同。
+  const jailbreakProfile = input.jailbreak ?? null;
+  const jailbreakSection = buildJailbreakSection(jailbreakProfile);
+  // 块为空时一律不替换：宁可保留安全规则，也不要让首段变成空串。
+  const replacesSafetyRules =
+    jailbreakProfile !== null &&
+    jailbreakSection.length > 0 &&
+    jailbreakReplacesSafetyRules(jailbreakProfile);
+
+  const sections: string[] = [];
+
+  if (replacesSafetyRules) {
+    // adult / full / custom：安全规则整段被替换，事实诚实与隐私约束由破甲块自带，
+    // 因为那些约束一旦丢失，坏的是功能正确性（伪造执行结果）而不是创作自由度。
+    sections.push(jailbreakSection);
+  } else {
+    sections.push(SYSTEM_SAFETY_RULES);
+    if (jailbreakSection.length > 0) {
+      // soft：安全规则仍是第一段，破甲块紧随其后，只抑制说教、免责声明与前言。
+      sections.push(jailbreakSection);
+    }
+  }
+
+  // 权限层与内容层解耦：无论破甲取哪一档，工具授权规则都必须保留。
+  // 这里刻意不读 profile.stripToolRules —— 硬约束是破甲不授予工具权限，
+  // 该字段留给未来显式开关，不在本 Builder 里生效。
+  sections.push(TOOL_AUTHORIZATION_RULES);
 
   const toolGuidance = input.toolGuidance?.trim() ?? '';
   if (toolGuidance.length > 0) {

@@ -18,6 +18,7 @@ import type {
   ProviderHealth,
   ProviderUpdateInput,
 } from '@/types/provider';
+import type { JailbreakProfile } from '@/types/jailbreak';
 import type { JmeSettings } from '@/types/jme';
 import type { WebSearchSettings } from '@/services/tools/webSearchSettings';
 import type { PcBridgeConfig } from '@/types/bridge';
@@ -172,6 +173,13 @@ export interface ProviderRepository {
    */
   getWebSearchSettings(): Promise<WebSearchSettings>;
   setWebSearchSettings(settings: WebSearchSettings): Promise<void>;
+
+  /**
+   * JB-01：破甲配置（app_settings 键 ai.jailbreak，JSON）。
+   * 返回值必须是净化后的完整 profile；坏数据回落 off，不抛错。
+   */
+  getJailbreakProfile(): Promise<JailbreakProfile>;
+  setJailbreakProfile(profile: JailbreakProfile): Promise<void>;
 
   /**
    * PC-BRIDGE-01：电脑工作台地址（app_settings 键 pc_bridge.config，JSON {baseUrl}）。

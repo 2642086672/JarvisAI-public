@@ -27,6 +27,12 @@ import {
   type JmeExtractionMode,
   type JmeSettings,
 } from '@/types/jme';
+import type { JailbreakProfile } from '@/types/jailbreak';
+import {
+  DEFAULT_JAILBREAK_PROFILE,
+  JAILBREAK_SETTINGS_KEY,
+  normalizeJailbreakProfile,
+} from '@/services/ai/jailbreakSettings';
 
 type ProviderRow = {
   id: string;
@@ -796,6 +802,31 @@ export class SqliteProviderRepository implements ProviderRepository {
     await this.writeSetting(
       WEB_SEARCH_SETTINGS_KEY,
       JSON.stringify(normalizeWebSearchSettings(settings)),
+      'json',
+    );
+  }
+
+  /**
+   * JB-01：读取破甲配置。未配置、行缺失、JSON 损坏、字段非法——
+   * 一律经由 `normalizeJailbreakProfile` 收敛为 `off`，绝不抛错。
+   */
+  async getJailbreakProfile(): Promise<JailbreakProfile> {
+    const raw = await this.readSetting(JAILBREAK_SETTINGS_KEY);
+    if (raw === null || raw.trim().length === 0) {
+      return { ...DEFAULT_JAILBREAK_PROFILE };
+    }
+    try {
+      return normalizeJailbreakProfile(JSON.parse(raw) as unknown);
+    } catch {
+      return { ...DEFAULT_JAILBREAK_PROFILE };
+    }
+  }
+
+  /** JB-01：写入破甲配置。先净化再落库，保证写进去的就是读回来的。 */
+  async setJailbreakProfile(profile: JailbreakProfile): Promise<void> {
+    await this.writeSetting(
+      JAILBREAK_SETTINGS_KEY,
+      JSON.stringify(normalizeJailbreakProfile(profile)),
       'json',
     );
   }

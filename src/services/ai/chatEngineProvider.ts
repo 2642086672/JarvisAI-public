@@ -1,4 +1,7 @@
 import type { ChatEngine } from './chatEngine';
+import type { JailbreakProfile } from '@/types/jailbreak';
+import { DEFAULT_JAILBREAK_PROFILE } from '@/types/jailbreak';
+import { normalizeJailbreakProfile } from './jailbreakSettings';
 
 let engine: ChatEngine | null = null;
 let initialization: Promise<ChatEngine> | null = null;
@@ -75,6 +78,9 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       budget,
       adapter: new OpenAICompatibleAdapter(streamFetch),
       personaRepo,
+      // JB-01：每轮请求前读一次破甲配置。设置页改动写入 SQLite 后，
+      // 下一轮对话即刻生效，无需重启引擎或应用。
+      jailbreakProvider: () => readJailbreakFromRepo(providerRepo),
       // JME-6：长期记忆检索入口；未配置时由服务内部降级为 null。
       memoryProvider: getMemoryProvider(),
       // AGENT-TOOLS-01：默认工具集；只有联网开关开启时才会下发 tools。
@@ -94,6 +100,23 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
   } catch (error) {
     initialization = null;
     throw error;
+  }
+}
+
+/**
+ * JB-01：从仓储读破甲配置。
+ *
+ * 单独抽出来是因为 `initializeChatEngine` 里注入的是闭包而不是值 ——
+ * 配置必须在每次请求时重新读取，否则改档位后要重启才生效。
+ * 任何失败都回落 `off`，与未接入破甲时完全一致。
+ */
+async function readJailbreakFromRepo(providerRepo: {
+  getJailbreakProfile(): Promise<unknown>;
+}): Promise<JailbreakProfile> {
+  try {
+    return normalizeJailbreakProfile(await providerRepo.getJailbreakProfile());
+  } catch {
+    return { ...DEFAULT_JAILBREAK_PROFILE };
   }
 }
 
