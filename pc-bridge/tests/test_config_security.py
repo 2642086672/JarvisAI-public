@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -18,12 +17,12 @@ from config import (
     load_workspaces,
 )
 from security import PathForbidden, PathMissing, resolve_workspace_dir, token_matches
-from tests.support import make_dir_link
+from tests.support import make_dir_link, make_temp_dir
 
 
 class TempDirTestCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="pcbridge-cfg-"))
+        self.tmp = make_temp_dir("pcbridge-cfg-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
 

@@ -7,10 +7,11 @@ import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from adapters.registry import AdapterFactory, AgentNotImplemented, DEFAULT_FACTORIES, UnknownAgent, get_adapter
 from audit import AuditLog
+from cc_switch_usage import DEFAULT_DAYS, DEFAULT_LIMIT, APP_TYPE_RE, build_logs, build_summary
 from config import WORKSPACE_ID_RE
 from errors import BridgeError
 from runs import RunManager
@@ -36,6 +37,7 @@ class BridgeApp:
         token: str,
         audit: AuditLog,
         adapter_factories: dict[str, AdapterFactory | None] | None = None,
+        cc_switch_db_path: str | None = None,
     ) -> None:
         self.workspace_list = list(workspaces)
         self._by_id = {ws["id"]: ws for ws in workspaces}
@@ -43,6 +45,8 @@ class BridgeApp:
         self.audit = audit
         self.runs = RunManager(audit)
         self.adapter_factories = DEFAULT_FACTORIES if adapter_factories is None else adapter_factories
+        # None means "resolve from config.json / the OS default at request time".
+        self.cc_switch_db_path = cc_switch_db_path
 
     def workspace(self, workspace_id: str) -> dict:
         ws = self._by_id.get(workspace_id) if WORKSPACE_ID_RE.match(workspace_id) else None
@@ -111,6 +115,34 @@ class BridgeApp:
             raise BridgeError(400, "invalid_request", "decision 必须为 approve 或 reject")
         self.runs.submit_approval(run_id, approval_id, decision)
 
+    def cc_switch_summary(self, days: int) -> dict:
+        return build_summary(self.cc_switch_db_path, days)
+
+    def cc_switch_logs(self, limit: int, app_type: str | None = None) -> dict:
+        return build_logs(self.cc_switch_db_path, limit, app_type)
+
+
+def _int_param(query: dict[str, list[str]], key: str, default: int) -> int:
+    values = query.get(key)
+    if not values:
+        return default
+    try:
+        return int(str(values[0]).strip(), 10)
+    except (TypeError, ValueError):
+        return default
+
+
+def _app_type_param(query: dict[str, list[str]]) -> str | None:
+    values = query.get("app_type")
+    if not values:
+        return None
+    raw = (values[0] or "").strip()
+    if not raw:
+        return None
+    if not APP_TYPE_RE.match(raw):
+        raise BridgeError(400, "invalid_request", "app_type 非法（仅允许字母、数字、_ 与 -，最长 32）")
+    return raw
+
 
 class BridgeHandler(BaseHTTPRequestHandler):
     server_version = f"PCBridge/{VERSION}"
@@ -165,6 +197,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 return 200, self.app.runs.get(parts[1])
             if parts[2] == "cancel":
                 return 202, self.app.runs.request_cancel(parts[1])
+        if (len(parts) == 3 and parts[0] == "usage" and parts[1] == "cc-switch"
+                and parts[2] in ("summary", "logs")):
+            if method != "GET":
+                raise BridgeError(405, "method_not_allowed", "方法不允许")
+            query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            if parts[2] == "summary":
+                return 200, self.app.cc_switch_summary(_int_param(query, "days", DEFAULT_DAYS))
+            return 200, self.app.cc_switch_logs(
+                _int_param(query, "limit", DEFAULT_LIMIT), _app_type_param(query))
         raise BridgeError(404, "not_found", "路径不存在")
 
     def _authorize(self) -> None:

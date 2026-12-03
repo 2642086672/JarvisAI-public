@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import shutil
 import subprocess
-import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -14,12 +13,13 @@ from unittest import mock
 from adapters.base import BRIDGE_EXIT_EVENT, ApprovalUnsupported
 from adapters.opencode import OpenCodeAdapter, _tree_kill_argv
 from adapters.registry import AgentNotImplemented, UnknownAgent, get_adapter
+from tests.support import make_temp_dir
 from workspaces import DIFF_LIMIT, clip_diff, workspace_diff, workspace_info
 
 
 class WorkspaceGitTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="pcbridge-git-"))
+        self.tmp = make_temp_dir("pcbridge-git-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def _git(self, *args: str) -> None:
@@ -75,7 +75,7 @@ class FakeProc:
 
 class OpenCodeAdapterTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="pcbridge-oc-"))
+        self.tmp = make_temp_dir("pcbridge-oc-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.cli = str(self.tmp / "opencode-cli.exe")
         self.adapter = OpenCodeAdapter(cli_path=self.cli, timeout=60)

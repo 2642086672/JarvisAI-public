@@ -46,6 +46,8 @@ python __main__.py --allow-lan
 }
 ```
 
+可选键 `cc_switch_db_path` 覆盖 CC Switch 只读库位置（默认 `~/.cc-switch/cc-switch.db`）。该键缺失或非法时按默认路径处理，`workspaces` 的既有校验不变。
+
 ## 接口速览
 
 除 `/health` 外均需 `Authorization: Bearer <token>`。
@@ -57,6 +59,8 @@ python __main__.py --allow-lan
 - `POST /api/v1/bridge/runs`：body `{workspace_id, prompt, session_id?, agent?}`。同一项目并发运行返回 409。
 - `POST /api/v1/bridge/runs/{run_id}/approve`：当前无已验证的审批通道，固定返回 501 `approval_channel_unsupported`。
 - `POST /api/v1/bridge/runs/{run_id}/cancel`：中止整个进程树。
+- `GET /api/v1/bridge/usage/cc-switch/summary?days=30`：只读汇总 CC Switch 用量（`days` 钳制 1..90，默认 30）。库缺失或不可读时仍返回 200，`available:false` 并附 `reason`。
+- `GET /api/v1/bridge/usage/cc-switch/logs?limit=50&app_type=`：最近请求明细（`limit` 钳制 1..100，`app_type` 仅字母数字 `_` `-`，最长 32）。
 
 错误体统一为 `{"error":{"code":"...","message":"..."}}`。
 

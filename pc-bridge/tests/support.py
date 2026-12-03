@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import secrets
 import shutil
 import subprocess
@@ -16,6 +17,15 @@ from adapters.base import BRIDGE_EXIT_EVENT, ApprovalUnsupported
 from audit import AuditLog
 from config import load_or_create_token
 from server import BridgeApp, create_server
+
+# Root temp dirs at the canonical path: on macOS TMPDIR sits under /var, which is a
+# symlink, and the workspace guard correctly refuses symlinked path components.
+TEST_TMP_ROOT = Path(os.path.realpath(tempfile.gettempdir()))
+
+
+def make_temp_dir(prefix: str) -> Path:
+    """Temp dir rooted at the canonical path so no path component is a symlink."""
+    return Path(tempfile.mkdtemp(prefix=prefix, dir=str(TEST_TMP_ROOT)))
 
 
 class FakeHandle:
@@ -80,8 +90,11 @@ def make_dir_link(link: Path, target: Path) -> None:
 
 
 class BridgeTestCase(unittest.TestCase):
+    # Optional: point the read-only CC Switch routes at a fixture database.
+    cc_switch_db_path: str | None = None
+
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="pcbridge-test-"))
+        self.tmp = make_temp_dir("pcbridge-test-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.home = self.tmp / "home"
         self.home.mkdir()
@@ -106,6 +119,7 @@ class BridgeTestCase(unittest.TestCase):
             self.token,
             self.audit,
             adapter_factories={"opencode": lambda: self.adapter, "codex": None, "workbuddy": None},
+            cc_switch_db_path=self.cc_switch_db_path,
         )
         self.server = create_server(self.app, "127.0.0.1", 0)
         self.port = self.server.server_address[1]
