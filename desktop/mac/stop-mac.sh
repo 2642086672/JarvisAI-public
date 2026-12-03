@@ -31,6 +31,22 @@ if [[ -z "${PID}" ]] || ! kill -0 "${PID}" 2>/dev/null; then
   exit 0
 fi
 
+# Guard against a stale/hijacked pid file: only kill a real daemon process.
+PID_CMD="$(ps -p "${PID}" -o command= 2>/dev/null || true)"
+if [[ "${PID_CMD}" != *"-m app"* ]]; then
+  warn "pid ${PID} 不是守护进程（${PID_CMD:-未知}），拒绝终止。"
+  PORT_GUESS="${JARVIS_DESKTOP_PORT:-7890}"
+  FOUND="$(lsof -ti "tcp:${PORT_GUESS}" -sTCP:LISTEN 2>/dev/null | head -1)"
+  if [[ -n "${FOUND}" ]]; then
+    say "改按端口 ${PORT_GUESS} 找到监听进程 ${FOUND}，继续。"
+    PID="${FOUND}"
+  else
+    warn "端口 ${PORT_GUESS} 上没有监听进程，清理 pid 文件后退出。"
+    rm -f "${PID_FILE}"
+    exit 0
+  fi
+fi
+
 say "停止守护进程 pid ${PID} …"
 kill -TERM "${PID}" 2>/dev/null || true
 for _ in $(seq 1 40); do

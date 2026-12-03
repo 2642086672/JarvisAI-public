@@ -99,8 +99,9 @@ export JARVIS_DESKTOP_LOG_LEVEL="${JARVIS_DESKTOP_LOG_LEVEL:-info}"
 wait_for_health() {
   local url="http://${HOST}:${PORT}/api/v1/health"
   local i
-  for i in $(seq 1 60); do
-    if curl -fsS --max-time 1 "${url}" >/dev/null 2>&1; then return 0; fi
+  for i in $(seq 1 40); do
+    # The very first /health call warms adapter discovery, so allow a few seconds.
+    if curl -fsS --max-time 4 "${url}" >/dev/null 2>&1; then return 0; fi
     sleep 0.25
   done
   return 1
@@ -114,7 +115,13 @@ if [[ "${FOREGROUND}" -eq 1 ]]; then
 fi
 
 say "后台启动守护进程 …"
-( cd "${DAEMON_DIR}" && nohup "${VENV_PY}" -m app >>"${JARVIS_HOME}/daemon.log" 2>&1 & echo $! >"${PID_FILE}" )
+# Capture the daemon's own PID: backgrounding `cd … && …` would record the
+# subshell's PID instead, and stop-mac.sh would then kill the wrong process.
+cd "${DAEMON_DIR}"
+nohup "${VENV_PY}" -m app >>"${JARVIS_HOME}/daemon.log" 2>&1 &
+DAEMON_PID=$!
+cd - >/dev/null
+printf '%s\n' "${DAEMON_PID}" >"${PID_FILE}"
 chmod 600 "${PID_FILE}" 2>/dev/null || true
 
 if ! wait_for_health; then

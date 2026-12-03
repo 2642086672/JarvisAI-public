@@ -54,6 +54,21 @@ def create_app(store: Optional[ConfigStore] = None, desktop: Optional[DesktopApp
     app.include_router(build_api_router(auth_dependency))
     _mount_console(app)
 
+    @app.on_event("startup")
+    def _startup() -> None:  # pragma: no cover - lifecycle hook
+        # Adapter discovery shells out to `<cli> --version`, which costs seconds on
+        # a cold cache. Warm it off the request path so the console's first paint
+        # and the launcher's health probe are immediately fast.
+        import threading
+
+        threading.Thread(target=_warm, name="adapter-warmup", daemon=True).start()
+
+    def _warm() -> None:  # pragma: no cover - background warmup
+        try:
+            desktop.registry.discover(refresh=True)
+        except Exception:
+            LOGGER.debug("adapter warmup failed", exc_info=True)
+
     @app.on_event("shutdown")
     def _shutdown() -> None:  # pragma: no cover - lifecycle hook
         desktop.shutdown()

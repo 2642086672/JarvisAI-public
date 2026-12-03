@@ -39,6 +39,7 @@ MAX_RUNS = 200
 LIST_LIMIT = 50
 MAX_PROMPT = 20_000
 HEARTBEAT_SECONDS = 10.0
+CANCEL_SETTLE_SECONDS = 5.0
 MAX_REASON = 500
 DEFAULT_TIMEOUT_SECONDS = 1800.0
 MIN_TIMEOUT_SECONDS = 5.0
@@ -381,9 +382,20 @@ class BridgeEngine:
                 adapter.cancel(process)
             except Exception:
                 pass
+        else:
+            # Nothing spawned yet (still queued): there is no process to signal, so
+            # the cancellation is final right now and the worker must not spawn.
+            with self._cond:
+                if run.state in ACTIVE_STATES:
+                    self._finalize_locked(run, "cancelled", None, None)
         if self.audit is not None:
             self.audit.append("bridge.run.cancel", run_id=run_id, phase="running")
+        # Wait (bounded) for the worker to reap the process so the HTTP response
+        # reports the real terminal state instead of a racing "running".
+        deadline = time.monotonic() + CANCEL_SETTLE_SECONDS
         with self._cond:
+            while run.state not in TERMINAL_STATES and time.monotonic() < deadline:
+                self._cond.wait(0.1)
             return run.public()
 
     # -------------------------------------------------------------------- queries
@@ -451,6 +463,9 @@ class BridgeEngine:
 
     def _execute(self, run: Run) -> None:
         """Spawn, stream, and *always* derive the exit event from ``wait()``."""
+        with self._cond:
+            if run.state in TERMINAL_STATES:
+                return  # cancelled before the process was ever spawned
         adapter = self.registry.get(run.agent)
         started = time.monotonic()
         try:

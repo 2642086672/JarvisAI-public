@@ -85,7 +85,14 @@ def collect() -> Dict[str, Any]:
     alive = pid_alive(pid)
     token = read_token()
     config = read_config()
-    health = http_json("/api/v1/health", token) if alive else None
+    # A stale pid file (or one written by a wrapper) must not hide a live daemon:
+    # the loopback endpoint is the authority.
+    health = http_json("/api/v1/health", token)
+    if health and not alive:
+        alive = True
+        pid = None
+    if not alive:
+        health = None
     status: Dict[str, Any] = {
         "running": alive,
         "pid": pid,

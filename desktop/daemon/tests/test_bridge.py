@@ -395,3 +395,18 @@ def test_macos_root_aliases_are_canonicalised(tmp_path: Path) -> None:
     link.symlink_to(inside, target_is_directory=True)
     with pytest.raises(Exception):
         real_workspace_dir(str(link))
+
+
+def test_cancel_response_is_deterministic(bridge: TestClient) -> None:
+    """POST /cancel must report the terminal state, not a racing `running`."""
+    run = _start(bridge, "slow 需要被取消")
+    _wait_state(bridge, run["run_id"], {"running"})
+    response = bridge.post(f"/api/v1/bridge/runs/{run['run_id']}/cancel", headers=_headers(bridge))
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled", response.text
+    assert response.json()["exit_code"] is not None
+    final = _get(bridge, run["run_id"])
+    assert final["status"] == "cancelled"
+    # And the lock is free immediately, so a new run can start.
+    again = _start(bridge, "ok 取消后立刻再来一个")
+    assert _wait_state(bridge, again["run_id"], TERMINAL)["status"] == "completed"

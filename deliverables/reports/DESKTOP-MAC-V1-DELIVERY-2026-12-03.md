@@ -62,7 +62,7 @@ tsconfig.json   追加 "exclude": ["node_modules", "desktop/web"]（见「6.2」
 
 ```
 $ cd desktop/daemon && ./.venv/bin/python -m pytest -q
-66 passed in 28.07s
+67 passed in 32.52s
 
 $ cd pc-bridge && ../desktop/daemon/.venv/bin/python -m pytest -q
 70 passed in 23.80s          # 仓库现有 pc-bridge 全量用例（任务书写的 48 已增长为 70），0 失败
@@ -159,6 +159,29 @@ git diff origin/main...HEAD | grep -nE "sk-[A-Za-z0-9_-]{8,}|AIza|ghp_|github_pa
 
 浏览器访问 **http://127.0.0.1:7890**。
 
+### 5.1.1 启动/停止脚本实测（真实进程，隔离 home 与端口 17896）
+
+```
+$ JARVIS_DESKTOP_HOME=/tmp/jarvis_mac_v1_startchk2 ./desktop/mac/start-mac.sh --port 17896 --no-open
+[jarvis] 守护进程已就绪：http://127.0.0.1:17896
+[jarvis] 控制台令牌（也保存在 ~/.jarvis-desktop/token）：VCNtl…01Q
+script exit=0
+
+$ cat <home>/daemon.pid ; ps -p <pid> -o command=
+18536  …/Python.app/…/python -m app            # pid 文件指向真实守护进程
+
+$ curl -s -o /dev/null http://127.0.0.1:17896/api/v1/health   # 连续三次
+real 0.58 / 0.69 / 0.71                        # 冷缓存预热后 /health 亚秒级
+
+$ python3 desktop/mac/tray_status.py
+● 守护进程运行中  pid=18536  port=17896
+  JME 未连接 / CC Switch 可用 / 可用 App dsh, opencode / 今日花费 $0.0 / $5.0 (ok)
+
+GET / = 200，静态资源 = 200，带令牌 GET /api/v1/models = 200
+$ ./desktop/mac/stop-mac.sh
+[jarvis] 停止守护进程 pid 18536 … 已停止。      # 端口随后立即释放（health=000）
+```
+
 ### 5.2 令牌
 
 ```bash
@@ -211,7 +234,20 @@ cat ~/.jarvis-desktop/token          # 首次启动自动生成，权限 0600
 * **JME 服务未在本机启动**：记忆代理的 HTTP 路由/参数已用 `httpx.MockTransport` 精确断言，并在真实守护进程上验证了「不可达 → 200 + connected:false」；真实写入需 JME 启动后人工确认。
 * **浏览器肉眼验收待人工**：控制台已构建并通过类型检查、同源托管、SPA 回退与静态资源实测，但「点击 4 个页面逐项交互」属人工步骤。
 
-### 6.4 遗留待办
+### 6.4 夜间自动排查并修复的真实缺陷（端到端实跑发现，均已回归）
+
+| # | 缺陷 | 发现方式 | 修复 |
+| --- | --- | --- | --- |
+| 1 | `python -m app` 因 `logging.basicConfig(level="info")` 抛 `ValueError: Unknown level` 而无法启动 | 真实进程 E2E | `log_level()` 统一小写归一化后分别喂给 logging/uvicorn，并加回归测试 |
+| 2 | 通用 CLI 白名单正则要求首字符为字母数字，导致 `/bin/echo` 这类绝对路径永远不可用 | E2E（适配器 `disabled`） | 正则允许前导 `/`，并显式拒绝 `..` 与 NUL，加回归测试 |
+| 3 | 适配器选中第二个白名单二进制时，`BaseAdapter.start` 会把 `argv[0]` 覆盖回第一个（`/bin/sleep` 被替换成 `/bin/echo`） | E2E 取消步骤 | 仅当 `argv[0]` 不是绝对路径时才回填，加回归测试 |
+| 4 | macOS 上 `/tmp` 是符号链接，导致临时工作区一律被判 `path_forbidden` | E2E（工作区 unavailable） | 仅把 `/tmp`、`/var`、`/etc` 三个系统根别名规范化，其下层符号链接仍一律拒绝 |
+| 5 | `start-mac.sh` 记录的 pid 是包装子 shell，`stop-mac.sh` 会杀错进程 | 脚本实测（pid 文件=脚本自身） | 去掉 `cd … &&` 复合后台命令，直接记录守护进程 pid；`stop-mac.sh` 增加「进程命令必须含 `-m app`」+ 端口兜底 |
+| 6 | `/health` 首调用需冷启动探测 5 个 CLI，超过启动脚本 1 秒超时 | 脚本实测 | 启动时后台线程预热适配器缓存；`/health` 实测 0.6s |
+| 7 | `POST /cancel` 可能在 worker 收尸前返回 `running`（竞态） | 独立探针 | 取消后最多等待 5 秒等状态落定；未 spawn 的任务立即终结且 worker 不再启动进程，加回归测试 |
+| 8 | `logging` 与 `httpx` 日志会记录 JMEn 请求 URL（不含令牌），但默认级别过高噪音大 | 观察 | 访问日志关闭，默认 `info` |
+
+### 6.5 遗留待办
 
 1. JME 启动后人工点验记忆 CRUD（含 `JME_DIRECT_WRITE_ENABLED=1` 与遗忘审批链路）。
 2. 安装 `codex` / `claude` 后回归两个适配器（当前 `missing`）。
