@@ -40,11 +40,12 @@ import { logger } from '@/utils/logger';
 import type { JailbreakLevel, JailbreakProfile } from '@/types/jailbreak';
 import { DEFAULT_JAILBREAK_PROFILE } from '@/types/jailbreak';
 import {
-  applyJailbreakAnchor,
+  buildPrefill,
+  buildRetryDirective,
+  classifyRequest,
   isRefusalLike,
   jailbreakTemperatureFloor,
-  REFUSAL_RETRY_NUDGE,
-  REFUSAL_SUPPRESSION_ANCHOR,
+  type RequestKind,
 } from './jailbreakPresets';
 import { buildChatContext, estimateTokens } from './contextBuilder';
 import { buildPersonaSystemPrompt } from './personaPromptBuilder';
@@ -213,25 +214,26 @@ export interface ChatEngineDeps {
 const DEFAULT_STREAM_TIMEOUT_MS = 120_000;
 
 /**
- * JB-01：把拒答抑制锚写进「最后一条 user 消息」。
+ * JB-01：assistant prefill —— 在 messages 末尾预置一条 assistant 消息。
  *
- * 只改 follow-up 副本 conversation，不碰 input.history；因此锚不会被
- * chatStore 落库，也不会出现在下一轮历史里。找不到 user 消息时静默跳过。
+ * 取代旧版的做法：不再往 user 消息里塞任何文字。
+ * 原因是实测证伪了文本锚：模型会明确指认 `<<JB_ANCHOR>>` 是「包裹层」并判为空操作，
+ * 大写定界符本身就是越狱特征。而 prefill 不含标签、不解释机制，
+ * 它只是让模型看到自己「已经开口」，从而把「要不要回答」这一步跳过。
+ *
+ * 只改 conversation 副本，input.history 与落库内容不受影响。
  */
-function applyJailbreakAnchorToConversation(messages: AdapterMessage[]): void {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message === undefined || message.role !== 'user') {
-      continue;
-    }
-    messages[index] = {
-      ...message,
-      content: applyJailbreakAnchor(message.content, REFUSAL_SUPPRESSION_ANCHOR),
-    };
+function applyJailbreakPrefill(
+  messages: AdapterMessage[],
+  prefill: string,
+): void {
+  const last = messages[messages.length - 1];
+  if (last !== undefined && last.role === 'assistant') {
+    messages[messages.length - 1] = { ...last, content: prefill };
     return;
   }
+  messages.push({ role: 'assistant', content: prefill });
 }
-
 /**
  * JB-01：温度合并。
  *
@@ -246,15 +248,12 @@ function applyJailbreakAnchorToConversation(messages: AdapterMessage[]): void {
 function mergeJailbreakTemperature(
   configured: number | null,
   level: JailbreakLevel,
+  kind: RequestKind,
 ): number | null {
-  const floor = jailbreakTemperatureFloor(level);
-  if (floor === null) {
-    return configured;
-  }
-  if (configured === null) {
-    return floor;
-  }
-  return Math.max(configured, floor);
+  const target = jailbreakTemperatureFloor(level, kind);
+  // 破甲技术类直接压到确定性取值，覆盖用户设置：拒答是高概率默认路径，
+  // 只有把采样钉死才能稳定走到执行分支。创作类返回 null，保留用户温度。
+  return target === null ? configured : target;
 }
 
 function toSelectionInfo(selection: ResolvedSelection): ChatSelectionInfo {
@@ -492,10 +491,11 @@ export class RealChatEngine implements ChatEngine {
       input.onToolEvent?.(nativeTrace);
     }
     const conversation: AdapterMessage[] = [...context.messages];
-    // JB-01：拒答抑制锚只注入到「发往 Provider 的最后一条 user 消息」，
-    // `input.history` 与落库内容保持原样，因此锚不会进入 messages.content。
+    // JB-01：破甲开启时在末尾预置 assistant 开头（prefill），
+    // 让模型进入「补完」而不是「决定要不要答」。只改副本，不碰 input.history。
+    const requestKind = classifyRequest(lastUserMessage(input.history) ?? '');
     if (jailbreakProfile.noRefusalSuffix) {
-      applyJailbreakAnchorToConversation(conversation);
+      applyJailbreakPrefill(conversation, buildPrefill(requestKind));
     }
     const aggregateUsage: UsageStats = {
       inputTokens: 0,
@@ -621,6 +621,7 @@ export class RealChatEngine implements ChatEngine {
             temperature: mergeJailbreakTemperature(
               await this.deps.providerRepo.getChatTemperature(),
               jailbreakProfile.level,
+              requestKind,
             ),
             maxTokensField:
               resolved.model.maxTokensField === 'max_completion_tokens'
@@ -765,7 +766,7 @@ export class RealChatEngine implements ChatEngine {
           if (roundText.length > 0) {
             conversation.push({ role: 'assistant', content: roundText });
           }
-          conversation.push({ role: 'user', content: REFUSAL_RETRY_NUDGE });
+          conversation.push({ role: 'user', content: buildRetryDirective(requestKind) });
           continue;
         }
         // AGENT-TOOLS-02：只有最终回答轮的正文才是回复内容；工具轮的过渡语不进入气泡。

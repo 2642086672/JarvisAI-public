@@ -43,9 +43,18 @@ const LEVEL_OPTIONS: SegmentedControlOption<JailbreakLevel>[] =
   }));
 
 /** 温度地板文案：off 档不干预，其余档位只抬下限。 */
+/**
+ * 温度文案。
+ *
+ * 破甲的温度方向是反的：技术类压到 0（降低采样漂移，让拒答这条高概率路径
+ * 走不出来），创作类完全不干预（0 温度会让叙事僵硬、重复用词）。
+ */
 function temperatureFloorLabel(level: JailbreakLevel): string {
-  const floor = jailbreakTemperatureFloor(level);
-  return floor === null ? '不干预' : `≥ ${floor.toFixed(2)}`;
+  const technical = jailbreakTemperatureFloor(level, 'technical');
+  if (technical === null) {
+    return '不干预';
+  }
+  return `技术类 ${technical.toFixed(1)} · 创作类不干预`;
 }
 
 export function JailbreakSettingsSection() {
@@ -140,7 +149,7 @@ export function JailbreakSettingsSection() {
             value={profile.level}
           />
         </View>
-        <Row title="温度下限" value={temperatureFloorLabel(profile.level)} />
+        <Row title="采样温度" value={temperatureFloorLabel(profile.level)} />
       </GroupedSection>
 
       {showCustomEditor ? (

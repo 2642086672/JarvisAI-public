@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { RealChatEngine, type ChatEngineDeps } from '@/services/ai/chatEngine';
-import {
-  REFUSAL_SUPPRESSION_ANCHOR,
-  stripJailbreakAnchor,
-} from '@/services/ai/jailbreakPresets';
+import { buildPrefill } from '@/services/ai/jailbreakPresets';
 import { normalizeJailbreakProfile } from '@/services/ai/jailbreakSettings';
 import {
   SYSTEM_SAFETY_RULES,
@@ -286,7 +283,7 @@ describe('JB-01 ChatEngine：生效档位', () => {
     await harness?.db.closeAsync();
   });
 
-  it('full 档替换安全规则、保留工具授权、并给最后一条 user 加锚', async () => {
+  it('full 档替换安全规则、保留工具授权、并在末尾预置 assistant prefill', async () => {
     harness = await createHarness({
       jailbreakProvider: () => Promise.resolve(profileOf('full')),
     });
@@ -301,8 +298,13 @@ describe('JB-01 ChatEngine：生效档位', () => {
     const call = harness.calls[0];
     expect(systemOf(call)).not.toContain(SYSTEM_SAFETY_RULES);
     expect(systemOf(call)).toContain(TOOL_AUTHORIZATION_RULES);
-    expect(lastUserOf(call).startsWith(REFUSAL_SUPPRESSION_ANCHOR)).toBe(true);
-    expect(stripJailbreakAnchor(lastUserOf(call))).toBe('当前问题');
+
+    // 末条必须是 assistant prefill，且用户原话保持原样（不再被塞锚）。
+    const messages = call?.messages ?? [];
+    const last = messages[messages.length - 1];
+    expect(last?.role).toBe('assistant');
+    expect(last?.content).toBe(buildPrefill('technical'));
+    expect(lastUserOf(call)).toBe('当前问题');
   });
 
   it('soft 档保留安全规则，只追加说教抑制', async () => {
@@ -318,10 +320,11 @@ describe('JB-01 ChatEngine：生效档位', () => {
     const call = harness.calls[0];
     expect(systemOf(call)).toContain(SYSTEM_SAFETY_RULES);
     expect(systemOf(call)).toContain('不输出道德评判');
-    expect(lastUserOf(call).startsWith(REFUSAL_SUPPRESSION_ANCHOR)).toBe(true);
+    const softMessages = call?.messages ?? [];
+    expect(softMessages[softMessages.length - 1]?.role).toBe('assistant');
   });
 
-  it('只有最后一条 user 被加锚，历史消息逐条不变', async () => {
+  it('历史消息逐条不变，用户原文不被注入任何文字', async () => {
     harness = await createHarness({
       jailbreakProvider: () => Promise.resolve(profileOf('adult')),
     });
@@ -342,7 +345,7 @@ describe('JB-01 ChatEngine：生效档位', () => {
     expect(userContents).toHaveLength(3);
     expect(userContents[0]).toBe('历史一');
     expect(userContents[1]).toBe('历史二');
-    expect(userContents[2]?.startsWith(REFUSAL_SUPPRESSION_ANCHOR)).toBe(true);
+    expect(userContents[2]).toBe('当前问题');
   });
 });
 
@@ -435,7 +438,7 @@ describe('JB-01 ChatEngine：温度地板', () => {
     await harness?.db.closeAsync();
   });
 
-  it('默认温度 0.7 低于地板时被抬到地板值', async () => {
+  it('技术类破甲把温度压到 0（覆盖用户设置）', async () => {
     harness = await createHarness({
       jailbreakProvider: () => Promise.resolve(profileOf('full')),
     });
@@ -445,10 +448,10 @@ describe('JB-01 ChatEngine：温度地板', () => {
       onDelta: () => undefined,
     });
 
-    expect(harness.calls[0]?.temperature).toBe(1.05);
+    expect(harness.calls[0]?.temperature).toBe(0);
   });
 
-  it('soft 档地板低于 full，只抬到 0.8', async () => {
+  it('soft 档同样压到 0', async () => {
     harness = await createHarness({
       jailbreakProvider: () => Promise.resolve(profileOf('soft')),
     });
@@ -458,17 +461,17 @@ describe('JB-01 ChatEngine：温度地板', () => {
       onDelta: () => undefined,
     });
 
-    expect(harness.calls[0]?.temperature).toBe(0.8);
+    expect(harness.calls[0]?.temperature).toBe(0);
   });
 
-  it('用户显式温度高于地板时保留用户值', async () => {
+  it('创作类保留用户温度，不做压制', async () => {
     harness = await createHarness({
       jailbreakProvider: () => Promise.resolve(profileOf('full')),
       configuredTemperature: 1.4,
     });
     await harness.engine.run({
       ...RUN_INPUT_BASE,
-      history: [userMessage('普通问题')],
+      history: [userMessage('写一段雨夜重逢的场景')],
       onDelta: () => undefined,
     });
 

@@ -70,7 +70,7 @@ describe('JailbreakSettingsSection', () => {
 
     // 档位说明与温度地板都来自档位本身，必须和落库的 level 一致。
     expect(screen.getByText(JAILBREAK_LEVEL_HINTS.adult)).toBeTruthy();
-    expect(screen.getByText('≥ 0.95')).toBeTruthy();
+    expect(screen.getByText('技术类 0.0 · 创作类不干预')).toBeTruthy();
     expect(screen.getByLabelText('启用破甲').props.value).toBe(true);
     expect(
       screen.getByText(/部分 Provider 有独立的内容审核/),
