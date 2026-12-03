@@ -1,0 +1,73 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native generated folders
+/ios
+/android
+.kotlin/
+*.orig.*
+
+# Build output and caches
+coverage/
+*.tsbuildinfo
+.metro-health-check*
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.jks
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+
+# Local databases and backups
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.jvbackup
+backups/
+
+# Logs and OS files
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+Thumbs.db
+
+# IDE/editor local files
+.idea/
+.vscode/
+
+# Root-level JME runtime artifacts and local backups — never commit.
+# /data/ holds a token file generated when JME is started from the repo root
+# instead of jme/; it is runtime state, not source.
+/data/
+/jme-backups/
+/JarvisAI.zip
+/JarvisAI_2.zip
+/jme/scratch_*.py
+# Tracked historically (e549b3a) but is a uvicorn runtime log; kept on disk,
+# removed from the index, and ignored from now on.
+/jme/data/jme-server.err
+
+# ZCode tool state (agent definitions, session data)
+/.zcode/
+
+# WorkBuddy local agent state (memory, backups, session data)
+/.workbuddy/

@@ -1,0 +1,657 @@
+{
+  "checked_at": "2026-11-18T08:23:01.858622+00:00",
+  "counts": {
+    "schema_max_version": 6,
+    "memory_records": {
+      "ACTIVE": 171,
+      "DELETED": 5,
+      "MERGED": 7
+    },
+    "memory_corrections": {
+      "PENDING": 1,
+      "REJECTED": 53,
+      "RESOLVED": 5,
+      "VOID": 10
+    },
+    "memory_candidates": {
+      "APPROVED": 12,
+      "PENDING_AUTHORIZATION": 2,
+      "REJECTED": 10
+    },
+    "memory_summaries": {
+      "PENDING": 1
+    },
+    "memory_merges": {
+      "CONFIRMED": 3
+    }
+  },
+  "memory": {
+    "before_total": 183,
+    "after_total": 183,
+    "added": [],
+    "removed": [],
+    "changed_count": 0,
+    "content_changed_count": 0,
+    "changed": []
+  },
+  "proposals": {
+    "target_total": 62,
+    "pending_kept": [
+      "jmr-CONFLICT-7605dbde9359b9ed"
+    ],
+    "rejected": [
+      "jmr-CONFLICT-30453b64c2fe33e1",
+      "jmr-CONFLICT-34c161fdf3aae27d",
+      "jmr-CONFLICT-37698cf9a644cff3",
+      "jmr-CONFLICT-3967ce61eb36da3a",
+      "jmr-CONFLICT-3bba77d8939df96b",
+      "jmr-CONFLICT-48c87d5a0662c28a",
+      "jmr-CONFLICT-4c07c96d97a6d16b",
+      "jmr-CONFLICT-5434c37bd68957ff",
+      "jmr-CONFLICT-56461d67517cf521",
+      "jmr-CONFLICT-609df95aed8f86fb",
+      "jmr-CONFLICT-6528492a74ea2c6c",
+      "jmr-CONFLICT-6e2b2884ab1a7870",
+      "jmr-CONFLICT-6e7f4549d4a0c8c3",
+      "jmr-CONFLICT-74e40b05ae921a08",
+      "jmr-CONFLICT-77114fb09d1c6857",
+      "jmr-CONFLICT-77962935de7dd941",
+      "jmr-CONFLICT-78c9b299137efcb9",
+      "jmr-CONFLICT-8043c2f2f550eea4",
+      "jmr-CONFLICT-8241631c3d5d3df6",
+      "jmr-CONFLICT-842cf41f515f26aa",
+      "jmr-CONFLICT-84362e65d36b20f9",
+      "jmr-CONFLICT-87a1186d734f5a92",
+      "jmr-CONFLICT-8caf377500edf939",
+      "jmr-CONFLICT-8cd1573ed6499d88",
+      "jmr-CONFLICT-9660973fbb43ec53",
+      "jmr-CONFLICT-9d25ba20aa6a97fc",
+      "jmr-CONFLICT-a2f9b962254dbfc1",
+      "jmr-CONFLICT-a65654e5b1892d3c",
+      "jmr-CONFLICT-b118b4d336fd7f88",
+      "jmr-CONFLICT-b1c178ba30932f40",
+      "jmr-CONFLICT-b30127eef66dce1b",
+      "jmr-CONFLICT-b58209322c65bb18",
+      "jmr-CONFLICT-b58de5943030cbba",
+      "jmr-CONFLICT-b66036d3097f4b50",
+      "jmr-CONFLICT-b669e6f25c6f83ad",
+      "jmr-CONFLICT-b831b7fa11d26dd8",
+      "jmr-CONFLICT-b9c95c12a924a30c",
+      "jmr-CONFLICT-bdebc5ea4cb705c3",
+      "jmr-CONFLICT-be17fde202cf614c",
+      "jmr-CONFLICT-bf7b095acc1533ca",
+      "jmr-CONFLICT-c1166a53279a08d4",
+      "jmr-CONFLICT-caf916359459a7ce",
+      "jmr-CONFLICT-cc06e8eb463deea3",
+      "jmr-CONFLICT-cc1068403f62a7bb",
+      "jmr-CONFLICT-d8fca7a0af8e3aba",
+      "jmr-CONFLICT-d92e832ea5bf112a",
+      "jmr-CONFLICT-e552c77068ecec1d",
+      "jmr-CONFLICT-e6a3d2de9a8b3a26",
+      "jmr-CONFLICT-eda1d4b3f17878ab",
+      "jmr-CONFLICT-fb74231e00a3cee9",
+      "jmr-CONFLICT-fc815e0da4499e25",
+      "jmr-STATUS_CHANGE-ad8dac48d74ca761"
+    ],
+    "void": [
+      "jmr-CONFLICT-49b358ac84ca5d3e",
+      "jmr-CONFLICT-60bdd9fea0d1a7f5",
+      "jmr-CONFLICT-756556b40aa19825",
+      "jmr-CONFLICT-9242eda36d0892d0",
+      "jmr-CONFLICT-973c4d76baa6d5f0",
+      "jmr-CONFLICT-b876f34d797ac7dc",
+      "jmr-CONFLICT-c96aee106d908837",
+      "jmr-CONFLICT-f01a020433985e99",
+      "jmr-CONFLICT-f930f45512ca0dd3"
+    ],
+    "missing": [],
+    "per_target": [
+      {
+        "proposal_id": "jmr-CONFLICT-30453b64c2fe33e1",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:17.662546+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-34c161fdf3aae27d",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:17.825233+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-37698cf9a644cff3",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:17.917853+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-3967ce61eb36da3a",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.010930+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-3bba77d8939df96b",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.097585+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-48c87d5a0662c28a",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.213240+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-49b358ac84ca5d3e",
+        "baseline_status": "PENDING",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "reason": "同一主题但表述不一致，需要人工确认哪一条正确"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-4c07c96d97a6d16b",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.445771+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-5434c37bd68957ff",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.515518+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-56461d67517cf521",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.632781+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-609df95aed8f86fb",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.719323+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-60bdd9fea0d1a7f5",
+        "baseline_status": "PENDING",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "reason": "同一主题但表述不一致，需要人工确认哪一条正确"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-6528492a74ea2c6c",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.911046+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-6e2b2884ab1a7870",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.007632+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-6e7f4549d4a0c8c3",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.114660+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-74e40b05ae921a08",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.206509+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-756556b40aa19825",
+        "baseline_status": "PENDING",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "reason": "同一主题但表述不一致，需要人工确认哪一条正确"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-7605dbde9359b9ed",
+        "baseline_status": "PENDING",
+        "final_status": "PENDING",
+        "resolved_at": null,
+        "resolved_by": null,
+        "reason": "同一主题但表述不一致，需要人工确认哪一条正确"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-77114fb09d1c6857",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.440354+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-77962935de7dd941",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.532182+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-78c9b299137efcb9",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.612630+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-8043c2f2f550eea4",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.704985+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-8241631c3d5d3df6",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.797680+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-842cf41f515f26aa",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.907765+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-84362e65d36b20f9",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.013417+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-87a1186d734f5a92",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.106947+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-8caf377500edf939",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.216234+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-8cd1573ed6499d88",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.299324+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-9242eda36d0892d0",
+        "baseline_status": "PENDING",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "reason": "同一主题但表述不一致，需要人工确认哪一条正确"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-9660973fbb43ec53",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.511235+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-973c4d76baa6d5f0",
+        "baseline_status": "PENDING",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "reason": "同一主题但表述不一致，需要人工确认哪一条正确"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-9d25ba20aa6a97fc",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.732097+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-a2f9b962254dbfc1",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.802901+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-a65654e5b1892d3c",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.916705+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b118b4d336fd7f88",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.988107+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b1c178ba30932f40",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.078826+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b30127eef66dce1b",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.194087+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b58209322c65bb18",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.287035+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b58de5943030cbba",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.380677+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b66036d3097f4b50",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.487894+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b669e6f25c6f83ad",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.593126+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b831b7fa11d26dd8",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.707909+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b876f34d797ac7dc",
+        "baseline_status": "PENDING",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "reason": "同一主题但表述不一致，需要人工确认哪一条正确"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b9c95c12a924a30c",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.952884+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-bdebc5ea4cb705c3",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.060485+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-be17fde202cf614c",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.153719+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-bf7b095acc1533ca",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.247493+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-c1166a53279a08d4",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.318329+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-c96aee106d908837",
+        "baseline_status": "PENDING",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "reason": "同一主题但表述不一致，需要人工确认哪一条正确"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-caf916359459a7ce",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.526298+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-cc06e8eb463deea3",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.598293+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-cc1068403f62a7bb",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.712625+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-d8fca7a0af8e3aba",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.805473+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-d92e832ea5bf112a",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.898132+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-e552c77068ecec1d",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.992618+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-e6a3d2de9a8b3a26",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:23.116216+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-eda1d4b3f17878ab",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:23.224216+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-f01a020433985e99",
+        "baseline_status": "PENDING",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "reason": "同一主题但表述不一致，需要人工确认哪一条正确"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-f930f45512ca0dd3",
+        "baseline_status": "PENDING",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "reason": "同一主题但表述不一致，需要人工确认哪一条正确"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-fb74231e00a3cee9",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:23.594445+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-fc815e0da4499e25",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:23.706022+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      },
+      {
+        "proposal_id": "jmr-STATUS_CHANGE-ad8dac48d74ca761",
+        "baseline_status": "PENDING",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:23.795594+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "reason": "历史批量测试产生的非冲突建议；负责人授权方案 A 逐条关闭，不改写任何记忆。"
+      }
+    ]
+  },
+  "protected": {
+    "proposal_id": "jmr-CONFLICT-7605dbde9359b9ed",
+    "status": "PENDING",
+    "resolved_at": null,
+    "resolved_by": null,
+    "sources": [
+      {
+        "memory_id": "7b5b9b06046b42c8aae0953b77c08289",
+        "exists": true,
+        "status": "ACTIVE",
+        "content_unchanged_vs_before": true
+      },
+      {
+        "memory_id": "88fb583681c64120a4221cd529744e0b",
+        "exists": true,
+        "status": "ACTIVE",
+        "content_unchanged_vs_before": true
+      }
+    ]
+  },
+  "audit": {
+    "service_counts": {
+      "CORRECTION_REJECT": 106,
+      "P1:JMR_REVIEW:APPROVED": 5,
+      "P1:JMR_REVIEW:DENIED": 10,
+      "P1:JMR_REVIEW:REJECTED": 53
+    },
+    "close_candidates": 61,
+    "correction_reject_audits_for_scope": 52,
+    "jmr_review_audits_for_scope": 61,
+    "expected_correction_reject": 52,
+    "correction_reject_missing": [],
+    "correction_reject_absent_by_design": [
+      "jmr-CONFLICT-49b358ac84ca5d3e",
+      "jmr-CONFLICT-60bdd9fea0d1a7f5",
+      "jmr-CONFLICT-756556b40aa19825",
+      "jmr-CONFLICT-9242eda36d0892d0",
+      "jmr-CONFLICT-973c4d76baa6d5f0",
+      "jmr-CONFLICT-b876f34d797ac7dc",
+      "jmr-CONFLICT-c96aee106d908837",
+      "jmr-CONFLICT-f01a020433985e99",
+      "jmr-CONFLICT-f930f45512ca0dd3"
+    ],
+    "jmr_review_missing": []
+  },
+  "run": {
+    "attempted": 61,
+    "planned_close": 61,
+    "stop_reason": null
+  }
+}

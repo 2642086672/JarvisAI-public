@@ -1,0 +1,47 @@
+{
+  "total": 62,
+  "classes": {
+    "不再可比或可能失效": 40,
+    "重复表达": 21,
+    "真实冲突": 1
+  },
+  "drift": 9,
+  "needs_user": 1,
+  "needs_check": 10,
+  "rules": {
+    "CONFLICT": 61,
+    "STATUS_CHANGE": 1
+  },
+  "history_classes": {
+    "WORDING_DIFF": 61,
+    "无（非 CONFLICT 规则）": 1
+  },
+  "created": {
+    "2026-11-17T08:25:18.939619+00:00": 62
+  },
+  "pre_counts": {
+    "schema_max_version": 6,
+    "memory_records": {
+      "ACTIVE": 171,
+      "DELETED": 5,
+      "MERGED": 7
+    },
+    "memory_corrections": {
+      "PENDING": 62,
+      "REJECTED": 1,
+      "RESOLVED": 5,
+      "VOID": 1
+    },
+    "memory_candidates": {
+      "APPROVED": 12,
+      "PENDING_AUTHORIZATION": 2,
+      "REJECTED": 10
+    },
+    "memory_summaries": {
+      "PENDING": 1
+    },
+    "memory_merges": {
+      "CONFIRMED": 3
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "baseline": {
+    "CORRECTION_REJECT": 2,
+    "CORRECTION_RESOLVE": 10,
+    "P1:JMR_REVIEW:APPROVED": 5,
+    "P1:JMR_REVIEW:REJECTED": 1,
+    "P1:JMR_REVIEW:DENIED": 1,
+    "P1:JMR_PROPOSAL:SUCCEEDED": 70,
+    "P1:JMR_REFLECTION:SUCCEEDED": 1,
+    "P1:JMR_COST:SUCCEEDED": 1,
+    "UPDATE": 4,
+    "SOFT_DELETE": 3,
+    "ARCHIVE": 1,
+    "RESTORE": 1,
+    "FORGET_REQUESTED": 2,
+    "FORGET_APPROVED": 2,
+    "FORGET_EXECUTED": 2,
+    "CREATE": 180,
+    "AUTO_UPDATE": 3,
+    "AUTO_MERGE_CONFIRM": 3,
+    "AUTO_MERGE_SOURCE": 7
+  },
+  "current": {
+    "ARCHIVE": 1,
+    "AUTO_MERGE_CONFIRM": 3,
+    "AUTO_MERGE_SOURCE": 7,
+    "AUTO_UPDATE": 3,
+    "CORRECTION_REJECT": 108,
+    "CORRECTION_RESOLVE": 10,
+    "CREATE": 180,
+    "FORGET_APPROVED": 2,
+    "FORGET_EXECUTED": 2,
+    "FORGET_REQUESTED": 2,
+    "P1:JMR_COST:SUCCEEDED": 1,
+    "P1:JMR_PROPOSAL:SUCCEEDED": 70,
+    "P1:JMR_REFLECTION:SUCCEEDED": 1,
+    "P1:JMR_REVIEW:APPROVED": 5,
+    "P1:JMR_REVIEW:DENIED": 10,
+    "P1:JMR_REVIEW:REJECTED": 54,
+    "RESTORE": 1,
+    "SOFT_DELETE": 3,
+    "UPDATE": 4
+  },
+  "delta": {
+    "CORRECTION_REJECT": 106,
+    "P1:JMR_REVIEW:DENIED": 9,
+    "P1:JMR_REVIEW:REJECTED": 53
+  },
+  "cleanup_review_identity": [
+    {
+      "actor": "svc:jmr-review-bridge",
+      "level": "API_TOKEN_SHARED",
+      "verification": "NOT_VERIFIED",
+      "count": 52
+    }
+  ],
+  "cleanup_review_actions": {
+    "P1:JMR_REVIEW:REJECTED": 52
+  },
+  "correction_reject_actors": {
+    "device-test-user": 2,
+    "JarvisAI-HistoricalCleanup": 104,
+    "JarvisAI-iOS": 2
+  }
+}

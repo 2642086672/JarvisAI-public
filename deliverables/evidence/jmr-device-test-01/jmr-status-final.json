@@ -1,0 +1,20 @@
+{
+    "governance_active":  false,
+    "p1_schema_installed":  true,
+    "p1_tables_present":  [
+                              "p1_tasks",
+                              "p1_task_events"
+                          ],
+    "algorithm_version":  "jmr-v1",
+    "llm_online":  false,
+    "notes":  [
+
+              ],
+    "expired_pending":  0,
+    "breaker_tripped":  false,
+    "automatic_execution_authorized":  false,
+    "daily_spend_cny":  0.0,
+    "monthly_spend_cny":  0.0,
+    "daily_budget_cny":  0.0,
+    "monthly_budget_cny":  0.0
+}

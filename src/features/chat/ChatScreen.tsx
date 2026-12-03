@@ -1,0 +1,700 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type AlertButton,
+} from 'react-native';
+import { router } from 'expo-router';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CaptureNoticeBar } from '@/components/chat/CaptureNoticeBar';
+import { ChatComposer, type ChatComposerHandle } from '@/components/chat/ChatComposer';
+import { ChatHeader } from '@/components/chat/ChatHeader';
+import { ChatList } from '@/components/chat/ChatList';
+import { ModelReasoningBar } from '@/components/chat/ModelReasoningBar';
+import { ProjectPickerSheet } from '@/components/chat/ProjectPickerSheet';
+import { ProjectScopeBar } from '@/components/chat/ProjectScopeBar';
+import { WelcomeState } from '@/components/chat/WelcomeState';
+import { useProjectDirectory } from '@/hooks/useProjectDirectory';
+import { Banner, LoadingState } from '@/components/ui';
+import { spacing, typography } from '@/constants/theme';
+import { formatCnyAmount } from '@/services/cost/costCenterMath';
+import { useColorTheme } from '@/hooks/useColorTheme';
+import { useChatStore } from '@/stores/chatStore';
+import { useCostStore } from '@/stores/costStore';
+import { useJmeStore } from '@/stores/jmeStore';
+import { useJmrStore } from '@/stores/jmrStore';
+import type { ChatMessage } from '@/types/chat';
+import { copyToClipboard } from '@/utils/clipboard';
+import type { Id } from '@/types/jarvis-contracts';
+import { fuzzySearch } from '@/utils/fuzzySearch';
+
+const EMPTY_MESSAGES: readonly ChatMessage[] = [];
+
+type ChatScreenProps = {
+  /** 从 /chat/:id 进入时没有底部 Tab，需要自行处理 Home Indicator 安全区。 */
+  standalone?: boolean;
+};
+
+export function ChatScreen({ standalone = false }: ChatScreenProps) {
+  const theme = useColorTheme();
+  const insets = useSafeAreaInsets();
+  const conversations = useChatStore((state) => state.conversations);
+  const messagesByConversation = useChatStore(
+    (state) => state.messagesByConversation,
+  );
+  const currentConversationId = useChatStore(
+    (state) => state.currentConversationId,
+  );
+  const isGenerating = useChatStore((state) => state.isGenerating);
+  const isHydrated = useChatStore((state) => state.isHydrated);
+  const persistenceError = useChatStore((state) => state.persistenceError);
+  const sendMessage = useChatStore((state) => state.sendMessage);
+  const stopGeneration = useChatStore((state) => state.stopGeneration);
+  const regenerateMessage = useChatStore((state) => state.regenerateMessage);
+  const deleteMessage = useChatStore((state) => state.deleteMessage);
+  const createConversation = useChatStore((state) => state.createConversation);
+  const selection = useChatStore((state) => state.selection);
+  const reasoningEffort = useChatStore((state) => state.reasoningEffort);
+  const setReasoningEffort = useChatStore((state) => state.setReasoningEffort);
+  const webSearchEnabled = useChatStore((state) => state.webSearchEnabled);
+  const setWebSearchEnabled = useChatStore(
+    (state) => state.setWebSearchEnabled,
+  );
+  const toolTraces = useChatStore((state) => state.toolTraces);
+  const lastChatError = useChatStore((state) => state.lastChatError);
+  const clearChatError = useChatStore((state) => state.clearChatError);
+  const memoryNotes = useChatStore((state) => state.memoryNotes);
+  const memoryUsage = useChatStore((state) => state.memoryUsage);
+  const setConversationMemoryMode = useChatStore(
+    (state) => state.setConversationMemoryMode,
+  );
+  const setConversationProject = useChatStore(
+    (state) => state.setConversationProject,
+  );
+  const clearConversationProject = useChatStore(
+    (state) => state.clearConversationProject,
+  );
+  const clearCaptureNotice = useChatStore((state) => state.clearCaptureNotice);
+  const captureNotice = useChatStore((state) => state.captureNotice);
+  const projectDirectory = useProjectDirectory();
+  // 概览卡只读真实 store：JMR 待审条数与成本快照。未读取到时显示「—」。
+  const jmrPending = useJmrStore((state) => state.pendingTotal);
+  const costSnapshot = useCostStore((state) => state.snapshot);
+  const showMemorySources = useJmeStore(
+    (state) => state.settings.showMemorySources,
+  );
+  const jmeHydrate = useJmeStore((state) => state.hydrate);
+  const refreshSelection = useChatStore((state) => state.refreshSelection);
+
+  const composerRef = useRef<ChatComposerHandle>(null);
+  const [draft, setDraft] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [conversationPickerOpen, setConversationPickerOpen] = useState(false);
+  const [conversationQuery, setConversationQuery] = useState('');
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+
+  const currentConversation = conversations.find(
+    (conversation) => conversation.id === currentConversationId,
+  );
+  // 当前绑定项目：优先展示服务端 display_name，缺失时回落到项目标识。
+  const boundProjectName =
+    currentConversation?.projectName ?? currentConversation?.projectId ?? null;
+  // 概览卡预算：只使用成本中心真实 dev 预算，未配置时不渲染进度。
+  const devBudget = costSnapshot?.budget.dev ?? null;
+  const budgetRatio =
+    devBudget?.configured === true ? (devBudget.usageRatio ?? 0) : null;
+  const budgetLabel =
+    devBudget?.configured === true &&
+    devBudget.usedMicroCny !== null &&
+    devBudget.totalMicroCny !== null
+      ? `${formatCnyAmount(devBudget.usedMicroCny)} / ${formatCnyAmount(
+          devBudget.totalMicroCny,
+        )}`
+      : null;
+  const messages =
+    currentConversationId === null
+      ? EMPTY_MESSAGES
+      : (messagesByConversation[currentConversationId] ?? EMPTY_MESSAGES);
+
+  const matchedConversations = useMemo(() => {
+    const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt);
+    return fuzzySearch(sorted, conversationQuery, (conversation) => [
+      conversation.title,
+      messagesByConversation[conversation.id]?.at(-1)?.content ?? '',
+    ]).map((result) => result.item);
+  }, [conversationQuery, conversations, messagesByConversation]);
+
+  const openModelPicker = () => {
+    if (selection === null) {
+      router.push('/providers');
+      return;
+    }
+    router.push('/model-picker');
+  };
+
+  const selectConversation = (conversationId: Id) => {
+    useChatStore.getState().selectConversation(conversationId);
+    setConversationPickerOpen(false);
+    setConversationQuery('');
+    setDraft('');
+  };
+
+  useEffect(() => {
+    setDraft('');
+  }, [currentConversationId]);
+
+  useEffect(() => {
+    if (isHydrated) {
+      void refreshSelection();
+    }
+  }, [currentConversationId, isHydrated, refreshSelection]);
+
+  // 记忆来源展示开关读自 JME 设置；设置页已 hydrate 过时这里是幂等的。
+  useEffect(() => {
+    void jmeHydrate();
+  }, [jmeHydrate]);
+
+  const handleSend = useCallback(async () => {
+    if (!isHydrated || isGenerating || isSending) {
+      return;
+    }
+    setIsSending(true);
+    try {
+      const result = await sendMessage(draft);
+      if (result.ok) {
+        setDraft('');
+        composerRef.current?.focus();
+        return;
+      }
+      const needsProvider =
+        result.reason === 'no_provider' ||
+        result.reason === 'no_model' ||
+        result.reason === 'no_api_key' ||
+        result.reason === 'price_missing';
+      Alert.alert(
+        needsProvider ? '还没有可用的模型' : '无法发送',
+        result.message ?? '请稍后重试。',
+        needsProvider
+          ? [
+              { text: '取消', style: 'cancel' },
+              {
+                text: '去配置',
+                onPress: () => router.push('/providers'),
+              },
+            ]
+          : [{ text: '知道了' }],
+      );
+    } finally {
+      setIsSending(false);
+    }
+  }, [draft, isGenerating, isHydrated, isSending, sendMessage]);
+
+  const handleSuggestion = (suggestion: string) => {
+    setDraft(suggestion);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  };
+
+  const handleCopy = (message: ChatMessage) => {
+    void copyToClipboard(message.content).then((copied) => {
+      Alert.alert(
+        copied ? '已复制' : '复制失败',
+        copied
+          ? '消息内容已复制到剪贴板。'
+          : '当前无法访问剪贴板，请稍后重试。',
+      );
+    });
+  };
+
+  const handleDeleteMessage = (message: ChatMessage) => {
+    Alert.alert('删除这条消息？', '删除后无法恢复。', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '删除',
+        style: 'destructive',
+        onPress: () => deleteMessage(message.id),
+      },
+    ]);
+  };
+
+  const handleRegenerate = (message: ChatMessage) => {
+    const messageIndex = messages.findIndex((item) => item.id === message.id);
+    const hasFollowingMessages =
+      messageIndex >= 0 && messageIndex < messages.length - 1;
+    Alert.alert(
+      '重新生成这条回复？',
+      `将使用当前会话中该回复之前的上下文重新生成。重新生成会发起一次新的真实请求并占用全局预算。${
+        hasFollowingMessages ? '其后的消息会被删除。' : ''
+      }`,
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '重新生成',
+          onPress: () => {
+            regenerateMessage(message.id);
+          },
+        },
+      ],
+    );
+  };
+
+  const handleMessageLongPress = (message: ChatMessage) => {
+    const actions: AlertButton[] = [
+      {
+        text: '复制',
+        onPress: () => handleCopy(message),
+      },
+    ];
+
+    if (message.role === 'assistant' && message.status !== 'streaming') {
+      actions.push({
+        text: '重新生成',
+        onPress: () => handleRegenerate(message),
+      });
+    }
+
+    actions.push(
+      {
+        text: '删除',
+        style: 'destructive',
+        onPress: () => handleDeleteMessage(message),
+      },
+      { text: '取消', style: 'cancel' },
+    );
+
+    Alert.alert(
+      '消息操作',
+      message.role === 'assistant'
+        ? '这是一条真实模型回复。'
+        : '选择要执行的操作。',
+      actions,
+    );
+  };
+
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  };
+
+  return (
+    <SafeAreaView
+      edges={['top', 'left', 'right']}
+      style={[styles.safe, { backgroundColor: theme.colors.bg }]}
+    >
+      <ChatHeader
+        isGenerating={isGenerating}
+        onBack={standalone ? handleBack : undefined}
+        onNewConversation={() => {
+          if (!isHydrated) {
+            return;
+          }
+          createConversation();
+          setDraft('');
+        }}
+        onOpenConversationPicker={() => {
+          if (isHydrated) {
+            setConversationPickerOpen(true);
+          }
+        }}
+        onOpenConversations={() => {
+          if (isHydrated) {
+            router.push('/conversations');
+          }
+        }}
+        title={currentConversation?.title ?? '新对话'}
+      />
+
+      {/*
+        MCE-01B：会话项目作用域。绑定后记忆检索/捕获都限定在该项目，
+        未绑定时提供「关联项目」入口。
+      */}
+      <View style={styles.scopeRow}>
+        <ProjectScopeBar
+          projectId={currentConversation?.projectId ?? null}
+          projectName={currentConversation?.projectName ?? null}
+          onOpenPicker={() => {
+            if (!isHydrated) {
+              return;
+            }
+            setProjectPickerOpen(true);
+            // P2-10：项目目录改为打开选择面板时按需拉取，挂载不再请求。
+            void projectDirectory.reload();
+          }}
+        />
+      </View>
+
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={0}
+        style={styles.flex}
+      >
+        {persistenceError !== null ? (
+          <View style={styles.errorBanner}>
+            <Banner
+              message={persistenceError}
+              title="本地数据库"
+              variant="warning"
+            />
+          </View>
+        ) : null}
+
+        {lastChatError !== null && lastChatError.phase !== 'aborted' ? (
+          <View style={styles.errorBanner}>
+            <Banner
+              actionLabel={
+                lastChatError.phase === 'budget' ? undefined : '去配置'
+              }
+              message={`${lastChatError.message}${
+                lastChatError.settledCostMicroCny > 0
+                  ? `（本次失败已按估算结算约 ¥${(
+                      lastChatError.settledCostMicroCny / 1_000_000
+                    ).toFixed(4)}）`
+                  : ''
+              }`}
+              onAction={
+                lastChatError.phase === 'budget'
+                  ? undefined
+                  : () => {
+                      clearChatError();
+                      router.push('/providers');
+                    }
+              }
+              title={lastChatError.label}
+              variant={
+                lastChatError.phase === 'budget' ? 'warning' : 'danger'
+              }
+            />
+          </View>
+        ) : null}
+
+        {!isHydrated ? (
+          <LoadingState label="正在加载本地会话…" />
+        ) : messages.length === 0 ? (
+          <ScrollView
+            contentContainerStyle={styles.welcomeContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <WelcomeState
+              budgetLabel={budgetLabel}
+              budgetRatio={budgetRatio}
+              jmrPending={jmrPending}
+              onSuggestion={handleSuggestion}
+              projectName={boundProjectName}
+            />
+          </ScrollView>
+        ) : (
+          <ChatList
+            memoryNotes={memoryNotes}
+            memoryUsage={showMemorySources === false ? undefined : memoryUsage}
+            messages={messages}
+            onLongPressMessage={handleMessageLongPress}
+            onOpenMemory={() => router.push('/jme')}
+            onRetryMessage={(message) => regenerateMessage(message.id)}
+            toolTraces={toolTraces}
+          />
+        )}
+
+        {isHydrated ? (
+          <CaptureNoticeBar
+            notice={
+              captureNotice !== null &&
+              captureNotice.conversationId === currentConversationId
+                ? captureNotice
+                : null
+            }
+            onDismiss={clearCaptureNotice}
+            onPress={() => router.push('/jme')}
+          />
+        ) : null}
+
+        {isHydrated ? (
+          <ModelReasoningBar
+            modelName={selection?.modelName ?? null}
+            onChangeReasoningEffort={setReasoningEffort}
+            onOpenModelPicker={openModelPicker}
+            onToggleWebSearch={() =>
+              setWebSearchEnabled(!webSearchEnabled)
+            }
+            reasoningEffort={reasoningEffort}
+            webSearchEnabled={webSearchEnabled}
+          />
+        ) : null}
+
+        {isHydrated ? (
+          <ChatComposer
+            bottomInset={standalone ? insets.bottom : 0}
+            isGenerating={isGenerating || isSending}
+            onChangeText={setDraft}
+            onSend={() => {
+              void handleSend();
+            }}
+            onStop={stopGeneration}
+            ref={composerRef}
+            value={draft}
+          />
+        ) : null}
+      </KeyboardAvoidingView>
+
+      <ProjectPickerSheet
+        currentProjectId={currentConversation?.projectId ?? null}
+        currentProjectName={currentConversation?.projectName ?? null}
+        error={projectDirectory.error}
+        loading={projectDirectory.loading}
+        offline={projectDirectory.offline}
+        onCancel={() => setProjectPickerOpen(false)}
+        onClear={() => {
+          if (currentConversation !== undefined) {
+            clearConversationProject(currentConversation.id);
+          }
+          setProjectPickerOpen(false);
+        }}
+        onReload={() => {
+          void projectDirectory.reload();
+        }}
+        onSelect={(project) => {
+          if (currentConversation !== undefined) {
+            setConversationProject(currentConversation.id, project);
+          }
+          setProjectPickerOpen(false);
+        }}
+        projects={
+          projectDirectory.state.status === 'ready'
+            ? projectDirectory.state.projects
+            : []
+        }
+        visible={projectPickerOpen}
+      />
+
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setConversationPickerOpen(false)}
+        presentationStyle="pageSheet"
+        visible={conversationPickerOpen}
+      >
+        <View style={[styles.sheet, { backgroundColor: theme.colors.bgElevated }]}>
+          <View style={styles.sheetHeader}>
+            <Text style={[styles.sheetTitle, { color: theme.colors.text }]}>切换会话</Text>
+            <Pressable
+              accessibilityLabel="关闭会话切换"
+              onPress={() => setConversationPickerOpen(false)}
+              style={styles.sheetClose}
+            >
+              <Text style={{ color: theme.colors.accent }}>完成</Text>
+            </Pressable>
+          </View>
+          <TextInput
+            accessibilityLabel="搜索历史会话"
+            onChangeText={setConversationQuery}
+            placeholder="搜索会话或消息内容"
+            placeholderTextColor={theme.colors.textTertiary}
+            style={[styles.searchInput, { color: theme.colors.text, backgroundColor: theme.colors.controlBg }]}
+            value={conversationQuery}
+          />
+          {/*
+            JME-MEMORY-CONTEXT-01：会话级记忆开关从顶部移入会话菜单，
+            保持顶部只有标题与项目胶囊。
+          */}
+          {currentConversation !== undefined ? (
+            <Pressable
+              accessibilityLabel={
+                currentConversation.memoryMode === 'off'
+                  ? '本会话未使用长期记忆，点击开启'
+                  : '本会话使用长期记忆，点击关闭'
+              }
+              accessibilityRole="button"
+              onPress={() =>
+                setConversationMemoryMode(
+                  currentConversation.id,
+                  currentConversation.memoryMode === 'off' ? 'normal' : 'off',
+                )
+              }
+              style={[
+                styles.memoryToggleRow,
+                { borderBottomColor: theme.colors.separator },
+              ]}
+              testID="conversation-memory-toggle"
+            >
+              <Text
+                style={[styles.pickerRowDetail, { color: theme.colors.textSecondary }]}
+              >
+                记忆上下文
+              </Text>
+              <Text
+                style={[styles.pickerRowTitle, { color: theme.colors.text }]}
+              >
+                {currentConversation.memoryMode === 'off' ? '已关闭' : '已开启'}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              createConversation();
+              setConversationPickerOpen(false);
+              setDraft('');
+            }}
+            style={[styles.primaryAction, { backgroundColor: theme.colors.accent }]}
+          >
+            <Text style={[styles.primaryActionText, { color: theme.colors.userBubbleText }]}>＋ 新建会话</Text>
+          </Pressable>
+          <FlatList
+            data={matchedConversations}
+            keyExtractor={(item) => item.id}
+            keyboardShouldPersistTaps="handled"
+            ListEmptyComponent={
+              <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>没有匹配的会话</Text>
+            }
+            renderItem={({ item }) => {
+              const last = messagesByConversation[item.id]?.at(-1);
+              const selected = item.id === currentConversationId;
+              return (
+                <Pressable
+                  onPress={() => selectConversation(item.id)}
+                  style={[styles.pickerRow, { borderBottomColor: theme.colors.separator }]}
+                >
+                  <View style={styles.pickerRowMain}>
+                    <Text numberOfLines={1} style={[styles.pickerRowTitle, { color: theme.colors.text }]}>
+                      {selected ? '✓ ' : ''}{item.title}
+                    </Text>
+                    <Text numberOfLines={1} style={[styles.pickerRowDetail, { color: theme.colors.textSecondary }]}>
+                      {last?.content.replace(/\s+/g, ' ').trim() || '空会话'}
+                    </Text>
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.pickerRowDetail, { color: theme.colors.textTertiary }]}
+                  >
+                    {item.modelId !== null ? '指定模型' : '默认模型'}
+                  </Text>
+                </Pressable>
+              );
+            }}
+            style={styles.sheetList}
+          />
+          <Pressable onPress={() => { setConversationPickerOpen(false); router.push('/settings'); }} style={styles.secondaryAction}>
+            <Text style={{ color: theme.colors.textSecondary }}>设置</Text>
+          </Pressable>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+  },
+  flex: {
+    flex: 1,
+  },
+  scopeRow: {
+    alignItems: 'flex-start',
+    paddingHorizontal: spacing.page,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.xs,
+  },
+  memoryToggleRow: {
+    alignItems: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.page,
+    paddingVertical: spacing.sm,
+  },
+  welcomeContent: {
+    flexGrow: 1,
+  },
+  errorBanner: {
+    paddingHorizontal: spacing.page,
+    paddingTop: spacing.sm,
+  },
+  sheet: {
+    flex: 1,
+    paddingTop: spacing.lg,
+  },
+  sheetHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: spacing.page,
+  },
+  sheetTitle: {
+    ...typography.title2,
+    fontWeight: '700',
+  },
+  sheetClose: {
+    position: 'absolute',
+    right: spacing.page,
+    padding: spacing.xs,
+  },
+  searchInput: {
+    ...typography.body,
+    borderRadius: 12,
+    marginHorizontal: spacing.page,
+    marginTop: spacing.md,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+  },
+  primaryAction: {
+    alignItems: 'center',
+    borderRadius: 12,
+    justifyContent: 'center',
+    marginHorizontal: spacing.page,
+    marginTop: spacing.md,
+    minHeight: 46,
+  },
+  primaryActionText: {
+    ...typography.body,
+    fontWeight: '600',
+  },
+  secondaryAction: {
+    alignItems: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'transparent',
+    paddingHorizontal: spacing.page,
+    paddingVertical: spacing.md,
+  },
+  sheetList: {
+    flex: 1,
+    marginTop: spacing.sm,
+  },
+  pickerRow: {
+    alignItems: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    gap: spacing.sm,
+    minHeight: 64,
+    paddingHorizontal: spacing.page,
+    paddingVertical: spacing.sm,
+  },
+  pickerRowMain: {
+    flex: 1,
+    gap: 3,
+    minWidth: 0,
+  },
+  pickerRowTitle: {
+    ...typography.body,
+    fontWeight: '600',
+  },
+  pickerRowDetail: {
+    ...typography.footnote,
+  },
+  emptyText: {
+    ...typography.body,
+    padding: spacing.xl,
+    textAlign: 'center',
+  },
+});

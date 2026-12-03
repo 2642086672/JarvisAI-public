@@ -1,0 +1,1 @@
+﻿tsc --noEmit: exit 0, no diagnostics (2026-11-18)

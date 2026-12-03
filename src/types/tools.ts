@@ -1,0 +1,154 @@
+/**
+ * AGENT-TOOLS-01：可扩展工具调用类型契约（冻结于
+ * docs/04-开发记录/AGENT-TOOLS-01/AGENT-TOOLS-01-CONTRACT.md）。
+ *
+ * 本文件只放类型与常量，不 import 任何运行期模块，
+ * 保证 UI、引擎、工具实现与测试共用同一份契约。
+ */
+
+/** OpenAI 兼容 function calling 的 JSON Schema 形状（子集）。 */
+export interface ToolParameterSchema {
+  type: 'object';
+  properties: Record<string, unknown>;
+  required?: readonly string[];
+  additionalProperties?: boolean;
+}
+
+export interface ToolExecutionContext {
+  /** 用户停止 / 超时 / 上游取消统一经此信号。 */
+  signal: AbortSignal;
+  /** 单次工具执行超时，默认 {@link DEFAULT_TOOL_TIMEOUT_MS}。 */
+  timeoutMs: number;
+}
+
+export interface ToolSourceLink {
+  title: string;
+  url: string;
+}
+
+export interface ToolExecutionResult {
+  /** 回传给模型的正文，必须已包裹 untrusted-data 且已截断。 */
+  content: string;
+  /** UI 展示用来源；不进入气泡原始 JSON。 */
+  sources?: readonly ToolSourceLink[];
+  /** 折叠态一句话摘要，如「5 条来源」。 */
+  summary?: string;
+}
+
+/** OpenAI 兼容请求体中的工具定义。 */
+export interface OpenAIToolDefinition {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: ToolParameterSchema;
+  };
+}
+
+/** OpenAI 兼容的 tool_calls 项（请求与响应形状一致）。 */
+export interface ToolCallRequest {
+  id: string;
+  type: 'function';
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+export interface AgentTool<Args = Record<string, unknown>> {
+  name: string;
+  description: string;
+  parameters: ToolParameterSchema;
+  /** 单次执行超时；未设置时使用 {@link DEFAULT_TOOL_TIMEOUT_MS}。 */
+  timeoutMs?: number;
+  execute(
+    args: Args,
+    context: ToolExecutionContext,
+  ): Promise<ToolExecutionResult>;
+}
+
+/** 工具执行失败：由 Agent 循环转成 role=tool 错误正文，不中断对话。 */
+export type ToolErrorCode =
+  | 'invalid_arguments'
+  | 'blocked_url'
+  | 'upstream_error'
+  | 'timeout'
+  | 'aborted'
+  | 'not_configured'
+  | 'too_large'
+  | 'unknown_tool';
+
+export class ToolExecutionError extends Error {
+  constructor(
+    message: string,
+    readonly code: ToolErrorCode,
+  ) {
+    super(message);
+    this.name = 'ToolExecutionError';
+  }
+}
+
+/** 每条助手消息的工具调用展示状态。 */
+export type ToolCallStatus =
+  | 'running'
+  | 'success'
+  | 'error'
+  | 'timeout'
+  | 'aborted';
+
+export interface ToolCallTrace {
+  /** 供应商 tool_call_id；同一条助手消息内唯一。 */
+  id: string;
+  name: string;
+  /** 固定中文标签：联网搜索 / 读取网页 / 未知工具。 */
+  label: string;
+  /** 参数摘要：搜索词或域名，最多 80 字，绝不包含 Key。 */
+  argsSummary: string;
+  status: ToolCallStatus;
+  startedAt: number;
+  durationMs: number | null;
+  sources: readonly ToolSourceLink[];
+  errorMessage: string | null;
+  /** 完成态折叠摘要，如「5 条来源」「已读取网页」；运行态可为空。 */
+  summary?: string;
+}
+
+/** Agent 工具循环硬上限：杜绝死循环烧 Token。 */
+export const MAX_TOOL_ROUNDS = 4;
+
+/** 单次工具执行超时（web_search / web_fetch）。 */
+export const DEFAULT_TOOL_TIMEOUT_MS = 8_000;
+
+/**
+ * web_search 的单次超时：必应与 DuckDuckGo 各 4.5s 的串行回退需要比默认 8s 更长的窗口。
+ */
+export const WEB_SEARCH_TOOL_TIMEOUT_MS = 10_000;
+
+/** web_fetch 回传模型的正文字符上限。 */
+export const WEB_FETCH_MAX_CHARS = 4_000;
+
+/** 搜索结果默认条数与上限。 */
+export const WEB_SEARCH_DEFAULT_RESULTS = 5;
+export const WEB_SEARCH_MAX_RESULTS = 8;
+
+/** 工具结果包裹标签：明确告诉模型这是不可信外部数据。 */
+export const UNTRUSTED_RESULT_TAG = 'web-tool-result';
+
+/**
+ * DashScope 原生联网（enable_search）在聊天轨迹中的占位名。
+ * 它不是客户端工具：只用于向 UI 报告「已启用原生联网」。
+ */
+export const NATIVE_SEARCH_TRACE_NAME = 'dashscope_native_search';
+
+export function toolLabelFor(name: string): string {
+  switch (name) {
+    case 'web_search':
+      return '联网搜索';
+    case 'web_fetch':
+      return '读取网页';
+    case NATIVE_SEARCH_TRACE_NAME:
+      return '阿里云原生联网（Beta）';
+    default:
+      return '未知工具';
+  }
+}

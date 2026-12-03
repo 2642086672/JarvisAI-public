@@ -1,0 +1,886 @@
+{
+  "verified_at": "2026-11-18T08:54:28.131688+00:00",
+  "schema_max_version": 6,
+  "counts": {
+    "memory_records": {
+      "ACTIVE": 171,
+      "DELETED": 5,
+      "MERGED": 7
+    },
+    "memory_corrections": {
+      "REJECTED": 54,
+      "RESOLVED": 5,
+      "VOID": 10
+    },
+    "memory_candidates": {
+      "APPROVED": 12,
+      "PENDING_AUTHORIZATION": 2,
+      "REJECTED": 10
+    },
+    "memory_summaries": {
+      "PENDING": 1
+    },
+    "memory_merges": {
+      "CONFIRMED": 3
+    }
+  },
+  "memory": {
+    "before_total": 183,
+    "after_total": 183,
+    "added": [],
+    "removed": [],
+    "changed_count": 0,
+    "content_changed_count": 0,
+    "changed": []
+  },
+  "proposals": {
+    "target_total": 62,
+    "status_counts": {
+      "REJECTED": 53,
+      "VOID": 9
+    },
+    "handled_by_this_run": 61,
+    "external_changes": [
+      {
+        "proposal_id": "jmr-CONFLICT-7605dbde9359b9ed",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:24:31.545108+00:00",
+        "resolved_by": "JarvisAI-iOS",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-iOS",
+        "handled_by_this_run": false,
+        "run_http_status": null,
+        "run_final_status": null,
+        "is_protected": true
+      }
+    ],
+    "per_target": [
+      {
+        "proposal_id": "jmr-CONFLICT-30453b64c2fe33e1",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:17.662546+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-34c161fdf3aae27d",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:17.825233+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-37698cf9a644cff3",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:17.917853+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-3967ce61eb36da3a",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.010930+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-3bba77d8939df96b",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.097585+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-48c87d5a0662c28a",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.213240+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-49b358ac84ca5d3e",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "review_source": "server_invalidation",
+        "review_actor_claim": null,
+        "handled_by_this_run": true,
+        "run_http_status": 409,
+        "run_final_status": "VOID",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-4c07c96d97a6d16b",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.445771+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-5434c37bd68957ff",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.515518+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-56461d67517cf521",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.632781+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-609df95aed8f86fb",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.719323+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-60bdd9fea0d1a7f5",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "review_source": "server_invalidation",
+        "review_actor_claim": null,
+        "handled_by_this_run": true,
+        "run_http_status": 409,
+        "run_final_status": "VOID",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-6528492a74ea2c6c",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:18.911046+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-6e2b2884ab1a7870",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.007632+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-6e7f4549d4a0c8c3",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.114660+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-74e40b05ae921a08",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.206509+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-756556b40aa19825",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "review_source": "server_invalidation",
+        "review_actor_claim": null,
+        "handled_by_this_run": true,
+        "run_http_status": 409,
+        "run_final_status": "VOID",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-7605dbde9359b9ed",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:24:31.545108+00:00",
+        "resolved_by": "JarvisAI-iOS",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-iOS",
+        "handled_by_this_run": false,
+        "run_http_status": null,
+        "run_final_status": null,
+        "is_protected": true
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-77114fb09d1c6857",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.440354+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-77962935de7dd941",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.532182+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-78c9b299137efcb9",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.612630+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-8043c2f2f550eea4",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.704985+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-8241631c3d5d3df6",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.797680+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-842cf41f515f26aa",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:19.907765+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-84362e65d36b20f9",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.013417+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-87a1186d734f5a92",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.106947+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-8caf377500edf939",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.216234+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-8cd1573ed6499d88",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.299324+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-9242eda36d0892d0",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "review_source": "server_invalidation",
+        "review_actor_claim": null,
+        "handled_by_this_run": true,
+        "run_http_status": 409,
+        "run_final_status": "VOID",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-9660973fbb43ec53",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.511235+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-973c4d76baa6d5f0",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "review_source": "server_invalidation",
+        "review_actor_claim": null,
+        "handled_by_this_run": true,
+        "run_http_status": 409,
+        "run_final_status": "VOID",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-9d25ba20aa6a97fc",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.732097+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-a2f9b962254dbfc1",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.802901+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-a65654e5b1892d3c",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.916705+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b118b4d336fd7f88",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:20.988107+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b1c178ba30932f40",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.078826+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b30127eef66dce1b",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.194087+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b58209322c65bb18",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.287035+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b58de5943030cbba",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.380677+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b66036d3097f4b50",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.487894+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b669e6f25c6f83ad",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.593126+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b831b7fa11d26dd8",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.707909+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b876f34d797ac7dc",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "review_source": "server_invalidation",
+        "review_actor_claim": null,
+        "handled_by_this_run": true,
+        "run_http_status": 409,
+        "run_final_status": "VOID",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-b9c95c12a924a30c",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:21.952884+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-bdebc5ea4cb705c3",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.060485+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-be17fde202cf614c",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.153719+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-bf7b095acc1533ca",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.247493+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-c1166a53279a08d4",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.318329+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-c96aee106d908837",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "review_source": "server_invalidation",
+        "review_actor_claim": null,
+        "handled_by_this_run": true,
+        "run_http_status": 409,
+        "run_final_status": "VOID",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-caf916359459a7ce",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.526298+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-cc06e8eb463deea3",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.598293+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-cc1068403f62a7bb",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.712625+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-d8fca7a0af8e3aba",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.805473+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-d92e832ea5bf112a",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.898132+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-e552c77068ecec1d",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:22.992618+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-e6a3d2de9a8b3a26",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:23.116216+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-eda1d4b3f17878ab",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:23.224216+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-f01a020433985e99",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "review_source": "server_invalidation",
+        "review_actor_claim": null,
+        "handled_by_this_run": true,
+        "run_http_status": 409,
+        "run_final_status": "VOID",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-f930f45512ca0dd3",
+        "final_status": "VOID",
+        "resolved_at": null,
+        "resolved_by": null,
+        "review_source": "server_invalidation",
+        "review_actor_claim": null,
+        "handled_by_this_run": true,
+        "run_http_status": 409,
+        "run_final_status": "VOID",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-fb74231e00a3cee9",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:23.594445+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-CONFLICT-fc815e0da4499e25",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:23.706022+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      },
+      {
+        "proposal_id": "jmr-STATUS_CHANGE-ad8dac48d74ca761",
+        "final_status": "REJECTED",
+        "resolved_at": "2026-11-18T08:20:23.795594+00:00",
+        "resolved_by": "JarvisAI-HistoricalCleanup",
+        "review_source": "jmr_review_bridge",
+        "review_actor_claim": "JarvisAI-HistoricalCleanup",
+        "handled_by_this_run": true,
+        "run_http_status": 200,
+        "run_final_status": "REJECTED",
+        "is_protected": false
+      }
+    ]
+  },
+  "protected": {
+    "proposal_id": "jmr-CONFLICT-7605dbde9359b9ed",
+    "status": "REJECTED",
+    "resolved_at": "2026-11-18T08:24:31.545108+00:00",
+    "resolved_by": "JarvisAI-iOS",
+    "status_at_precheck": "PENDING",
+    "sources": [
+      {
+        "memory_id": "7b5b9b06046b42c8aae0953b77c08289",
+        "exists": true,
+        "status": "ACTIVE",
+        "content_unchanged": true
+      },
+      {
+        "memory_id": "88fb583681c64120a4221cd529744e0b",
+        "exists": true,
+        "status": "ACTIVE",
+        "content_unchanged": true
+      }
+    ]
+  },
+  "audit": {
+    "by_window": [
+      {
+        "window": "other",
+        "action": "CORRECTION_REJECT",
+        "actor": "JarvisAI-iOS",
+        "count": 2
+      },
+      {
+        "window": "other",
+        "action": "CORRECTION_REJECT",
+        "actor": "device-test-user",
+        "count": 2
+      },
+      {
+        "window": "other",
+        "action": "P1:JMR_REVIEW:APPROVED",
+        "actor": "svc:jmr-review-bridge",
+        "count": 5
+      },
+      {
+        "window": "other",
+        "action": "P1:JMR_REVIEW:DENIED",
+        "actor": "svc:jmr-review-bridge",
+        "count": 1
+      },
+      {
+        "window": "other",
+        "action": "P1:JMR_REVIEW:REJECTED",
+        "actor": "svc:jmr-review-bridge",
+        "count": 2
+      },
+      {
+        "window": "this_run",
+        "action": "CORRECTION_REJECT",
+        "actor": "JarvisAI-HistoricalCleanup",
+        "count": 104
+      },
+      {
+        "window": "this_run",
+        "action": "P1:JMR_REVIEW:DENIED",
+        "actor": "svc:jmr-review-bridge",
+        "count": 9
+      },
+      {
+        "window": "this_run",
+        "action": "P1:JMR_REVIEW:REJECTED",
+        "actor": "svc:jmr-review-bridge",
+        "count": 52
+      }
+    ],
+    "run_window": [
+      "2026-11-18T08:20:17.525689+00:00",
+      "2026-11-18T08:20:23.764818+00:00"
+    ]
+  },
+  "run": {
+    "attempted": 61,
+    "planned_close": 61,
+    "stop_reason": null
+  }
+}

@@ -1,0 +1,142 @@
+﻿ M DEVELOPMENT-HANDOFF.md
+ M JARVISAI_MASTER_STATUS.md
+ M README.md
+ M SMALL-ISSUES-BACKLOG.md
+ M app.json
+ M app/(tabs)/budget.tsx
+ M app/(tabs)/memory.tsx
+ M app/(tabs)/settings.tsx
+ M app/_layout.tsx
+ M app/jme.tsx
+ M docs/CHANGELOG.md
+ M jme/app/api/errors.py
+ M jme/app/api/routes/__init__.py
+ M jme/app/api/routes/extraction.py
+ M jme/app/api/routes/lifecycle.py
+ M jme/app/container.py
+ M jme/app/core/approved_protection.py
+ M jme/app/core/search.py
+ M jme/app/jmr/__init__.py
+ M jme/app/jmr/config.py
+ M jme/app/jmr/errors.py
+ M jme/app/jmr/provenance.py
+ M jme/app/jmr/query.py
+ M jme/app/jmr/service.py
+ M jme/app/jmr/store.py
+ M jme/app/main.py
+ M jme/app/schemas/extraction.py
+ M jme/app/schemas/jmr.py
+ M jme/app/services/hybrid_search_service.py
+ M jme/app/services/lifecycle_service.py
+ M jme/tests/test_hybrid_search.py
+ M jme/tests/test_jmr_detectors.py
+ M jme/tests/test_jmr_security.py
+ M src/components/chat/ChatList.tsx
+ M src/components/chat/MessageBubble.tsx
+ M src/features/chat/ChatScreen.tsx
+ M src/services/ai/personaPromptBuilder.ts
+ M src/services/jme/jmeClient.ts
+ M src/services/jme/memoryRetrievalService.ts
+ M src/stores/chatStore.ts
+ M src/stores/costStore.ts
+ M src/stores/jmeManagementStore.ts
+ M src/types/cost.ts
+ M src/types/jme.ts
+ M tests/unit/chatStoreMemoryExtraction.test.ts
+ M tests/unit/costScreen.test.tsx
+ M tests/unit/jmeClient.test.ts
+ M tests/unit/memoryRetrievalService.test.ts
+ M tests/unit/memoryScreen.test.tsx
+ M tests/unit/settingsScreen.test.tsx
+?? JARVIS-NEXT-01-DEVICE-ACCEPTANCE.md
+?? JARVIS-NEXT-01-GIT-STATUS.md
+?? JARVIS-NEXT-01-REPORT.md
+?? JARVIS-NEXT-01-TEST-REPORT.md
+?? JME-MEMORY-OVERVIEW-01-DEVICE-ACCEPTANCE.md
+?? JME-MEMORY-OVERVIEW-01-REPORT.md
+?? JME-MEMORY-OVERVIEW-01-TEST-REPORT.md
+?? JMR-HISTORICAL-62-ANALYSIS.md
+?? JMR-HISTORICAL-62-DECISION-PLAN.md
+?? JMR-HISTORICAL-62-DETAILS.csv
+?? JMR-HISTORICAL-CLEANUP-01-AUDIT.md
+?? JMR-HISTORICAL-CLEANUP-01-DATA-INTEGRITY.md
+?? JMR-HISTORICAL-CLEANUP-01-DETAILS.csv
+?? JMR-HISTORICAL-CLEANUP-01-REPORT.md
+?? JarvisAI-2.0-Full-Project-Audit-Consolidated-2026-11-17.md
+?? app/about.tsx
+?? app/licenses.tsx
+?? deliverables/analysis/
+?? deliverables/evidence/docs-audit-backend.xml
+?? deliverables/evidence/jarvis-core-finish-01/
+?? deliverables/evidence/jarvis-next-01/
+?? deliverables/evidence/jme-auto-governance-01/
+?? deliverables/evidence/jmr-device-test-01/
+?? deliverables/evidence/jmr-finish-01/
+?? deliverables/reports/COST-UI-01-REPORT.md
+?? deliverables/reports/JARVIS-CORE-FINISH-01-INTEGRATION-REPORT.md
+?? deliverables/reports/JARVIS-CORE-FINISH-01-SUMMARY.md
+?? deliverables/reports/JEA-01-AUTO-MEMORY-REPORT.md
+?? deliverables/reports/JME-AUTO-GOVERNANCE-01-DEVICE-ACCEPTANCE.md
+?? deliverables/reports/JME-AUTO-GOVERNANCE-01-REPORT.md
+?? deliverables/reports/JME-AUTO-GOVERNANCE-01-TEST-REPORT.md
+?? deliverables/reports/JMR-DEVICE-TEST-01-REPORT.md
+?? deliverables/reports/JMR-FINISH-00-AUDIT.md
+?? deliverables/reports/JMR-FINISH-01-FINAL-REPORT.md
+?? deliverables/reports/JMR-FINISH-01-JMR01-INDEPENDENT-REVIEW.md
+?? deliverables/reports/JMR-FINISH-01-SPRINT-LEDGER.md
+?? deliverables/reports/JMR-UI-01-REPORT.md
+?? docs/AI-MODEL-ARCHITECTURE.md
+?? docs/API-REFERENCE.md
+?? docs/CHAT-AND-SESSION.md
+?? docs/COST-CENTER.md
+?? docs/DATABASE-DESIGN.md
+?? docs/DEVELOPMENT-HANDOFF.md
+?? docs/DEVELOPMENT-ROADMAP.md
+?? docs/DEVELOPMENT-STANDARDS.md
+?? docs/IOS-UI-AND-INTERACTION.md
+?? docs/JKG-AND-JPA.md
+?? docs/JMR.md
+?? docs/KNOWN-ISSUES.md
+?? docs/MEMORY-SYSTEM.md
+?? docs/PRODUCT-FEATURE-INVENTORY.md
+?? docs/PROJECT-OVERVIEW.md
+?? docs/README.md
+?? docs/SECURITY-AND-PERMISSIONS.md
+?? docs/SYSTEM-ARCHITECTURE.md
+?? docs/TESTING-AND-QUALITY.md
+?? docs/VOICE.md
+?? jme/app/api/routes/jmr.py
+?? jme/app/api/routes/overview.py
+?? jme/app/core/auto_governance.py
+?? jme/app/core/personal_sensitivity.py
+?? jme/app/jmr/bridge.py
+?? jme/app/schemas/overview.py
+?? jme/app/services/auto_memory.py
+?? jme/app/services/memory_overview.py
+?? jme/tests/test_auto_governance.py
+?? jme/tests/test_auto_memory.py
+?? jme/tests/test_jmr_api.py
+?? jme/tests/test_jmr_provenance_expiry.py
+?? jme/tests/test_jmr_review_bridge.py
+?? jme/tests/test_memory_overview.py
+?? src/components/memory/JmeMemoryEditModal.tsx
+?? src/components/memory/MemoryOverviewPanel.tsx
+?? src/constants/thirdPartyLicenses.ts
+?? src/features/about/
+?? src/features/jmr/
+?? src/services/appInfo.ts
+?? src/services/cost/
+?? src/services/jmr/
+?? src/stores/jmrStore.ts
+?? src/types/jmeOverview.ts
+?? src/types/jmr.ts
+?? tests/unit/aboutScreen.test.tsx
+?? tests/unit/appInfo.test.ts
+?? tests/unit/costCenter.test.ts
+?? tests/unit/costCenterScreen.test.tsx
+?? tests/unit/jmrClient.test.ts
+?? tests/unit/jmrStore.test.ts
+?? tests/unit/jmrWorkspace.test.tsx
+?? tests/unit/licensesScreen.test.tsx
+?? tests/unit/memoryCareModel.test.ts
+?? tests/unit/memoryOverviewPanel.test.tsx
