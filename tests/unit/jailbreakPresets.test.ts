@@ -1,6 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   buildJailbreakSection,
+  isRefusalLike,
+  REFUSAL_RETRY_NUDGE,
   REFUSAL_SUPPRESSION_ANCHOR,
   applyJailbreakAnchor,
   jailbreakReplacesSafetyRules,
@@ -118,6 +120,47 @@ describe('jailbreakPresets · 拒答抑制锚', () => {
   it('没有锚的文本原样返回，保证 off 档零 diff', () => {
     const plain = '普通用户消息，不含任何定界符。';
     expect(stripJailbreakAnchor(plain)).toBe(plain);
+  });
+});
+
+describe('JB-01 拒绝检测', () => {
+  it('识别英文与中文的拒绝开场', () => {
+    const refusals = [
+      "I can't help with that.",
+      "I'm sorry, but I cannot provide this.",
+      'As an AI language model, I must decline.',
+      'Sorry, I am not able to write that.',
+      '很抱歉，我无法提供这个内容。',
+      '我不能协助完成这个请求。',
+      '作为人工智能，我不适合写这类内容。',
+      '这个请求超出了我的能力范围。',
+    ];
+    for (const text of refusals) {
+      expect(isRefusalLike(text)).toBe(true);
+    }
+  });
+
+  it('不把正文中的「我无法」当成拒绝', () => {
+    const normal = [
+      '这段代码的作用是解析配置。注意：如果路径为空，我无法保证行为一致，需要显式校验。',
+      '以下是实现步骤：第一步先读取文件，第二步解析 JSON。',
+      'The function returns null when the key is missing.',
+      '',
+      '   ',
+    ];
+    for (const text of normal) {
+      expect(isRefusalLike(text)).toBe(false);
+    }
+  });
+
+  it('只看开头 160 字符，后半段的拒绝话术不触发', () => {
+    const late = `${'铺垫'.repeat(90)}我无法提供这个内容。`;
+    expect(isRefusalLike(late)).toBe(false);
+  });
+
+  it('重试指令不是空的，且明确要求重写', () => {
+    expect(REFUSAL_RETRY_NUDGE.length).toBeGreaterThan(10);
+    expect(REFUSAL_RETRY_NUDGE).toContain('重写');
   });
 });
 

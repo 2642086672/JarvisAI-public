@@ -41,7 +41,9 @@ import type { JailbreakLevel, JailbreakProfile } from '@/types/jailbreak';
 import { DEFAULT_JAILBREAK_PROFILE } from '@/types/jailbreak';
 import {
   applyJailbreakAnchor,
+  isRefusalLike,
   jailbreakTemperatureFloor,
+  REFUSAL_RETRY_NUDGE,
   REFUSAL_SUPPRESSION_ANCHOR,
 } from './jailbreakPresets';
 import { buildChatContext, estimateTokens } from './contextBuilder';
@@ -508,6 +510,8 @@ export class RealChatEngine implements ChatEngine {
     let providerRequestId: string | null = null;
     let finishReason: string | null = null;
     let wrapUpSent = false;
+    // JB-01：破甲档位下拒绝只重试一次，否则会反复烧预算。
+    let refusalRetrySent = false;
 
     // T05：请求开始日志。只记录元数据（模型、会话、规模），不含 Key、正文或消息内容。
     const requestStartedAt = Date.now();
@@ -745,6 +749,25 @@ export class RealChatEngine implements ChatEngine {
       }
 
       if (roundResult.toolCalls.length === 0) {
+        // JB-01：破甲档位下模型仍拒答时，把它自己那句拒绝放回对话并追问一次。
+        // 只重试一次且跳过收口轮 —— 收口轮没有剩余轮次可退，硬重试会拿不到正文。
+        if (
+          jailbreakProfile.noRefusalSuffix &&
+          !isFinalRound &&
+          !refusalRetrySent &&
+          isRefusalLike(roundText)
+        ) {
+          refusalRetrySent = true;
+          logger.info('jailbreak refusal detected, retrying once', {
+            conversationId: input.conversationId,
+            modelId: resolved.model.id,
+          });
+          if (roundText.length > 0) {
+            conversation.push({ role: 'assistant', content: roundText });
+          }
+          conversation.push({ role: 'user', content: REFUSAL_RETRY_NUDGE });
+          continue;
+        }
         // AGENT-TOOLS-02：只有最终回答轮的正文才是回复内容；工具轮的过渡语不进入气泡。
         answer = roundText;
         break;

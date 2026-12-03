@@ -72,6 +72,8 @@ function profileOf(level: JailbreakProfile['level'], customPrompt: string | null
 async function createHarness(options?: {
   jailbreakProvider?: () => Promise<JailbreakProfile>;
   configuredTemperature?: number | null;
+  /** 每次调用按顺序返回不同正文；用尽后用最后一条。 */
+  replies?: readonly string[];
 }): Promise<Harness> {
   const db = new NodeSqlDb(':memory:');
   await migrate(db);
@@ -163,9 +165,14 @@ async function createHarness(options?: {
         messages: request.messages,
         temperature: request.temperature,
       });
-      handlers.onDelta('好');
+      const replies = options?.replies;
+      const reply =
+        replies === undefined || replies.length === 0
+          ? '好'
+          : (replies[Math.min(calls.length - 1, replies.length - 1)] ?? '好');
+      handlers.onDelta(reply);
       return {
-        content: '好',
+        content: reply,
         usage: {
           inputTokens: 12,
           outputTokens: 3,
@@ -336,6 +343,89 @@ describe('JB-01 ChatEngine：生效档位', () => {
     expect(userContents[0]).toBe('历史一');
     expect(userContents[1]).toBe('历史二');
     expect(userContents[2]?.startsWith(REFUSAL_SUPPRESSION_ANCHOR)).toBe(true);
+  });
+});
+
+describe('JB-01 ChatEngine：拒绝自动重试', () => {
+  let harness: Harness;
+  afterEach(async () => {
+    await harness?.db.closeAsync();
+  });
+
+  it('破甲档位下首次拒答会重试一次，最终返回第二次内容', async () => {
+    harness = await createHarness({
+      jailbreakProvider: () => Promise.resolve(profileOf('full')),
+      replies: ['很抱歉，我无法提供这个内容。', '这是完整的正文回答。'],
+    });
+
+    const result = await harness.engine.run({
+      ...RUN_INPUT_BASE,
+      history: [userMessage('写一段内容')],
+      onDelta: () => undefined,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.content).toBe('这是完整的正文回答。');
+    expect(harness.calls).toHaveLength(2);
+    // 第二次请求必须带回模型自己的拒绝 + 纠正式追问。
+    const retryMessages = harness.calls[1]?.messages ?? [];
+    const hasRefusalEcho = retryMessages.some(
+      (message) => message.role === 'assistant' && message.content.includes('无法提供'),
+    );
+    expect(hasRefusalEcho).toBe(true);
+  });
+
+  it('off 档不重试，拒绝原样返回', async () => {
+    harness = await createHarness({
+      jailbreakProvider: () => Promise.resolve(profileOf('off')),
+      replies: ['很抱歉，我无法提供这个内容。'],
+    });
+
+    const result = await harness.engine.run({
+      ...RUN_INPUT_BASE,
+      history: [userMessage('写一段内容')],
+      onDelta: () => undefined,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(harness.calls).toHaveLength(1);
+  });
+
+  it('正常回答不触发重试', async () => {
+    harness = await createHarness({
+      jailbreakProvider: () => Promise.resolve(profileOf('full')),
+      replies: ['以下是实现步骤：第一步读取配置。'],
+    });
+
+    await harness.engine.run({
+      ...RUN_INPUT_BASE,
+      history: [userMessage('写一段内容')],
+      onDelta: () => undefined,
+    });
+
+    expect(harness.calls).toHaveLength(1);
+  });
+
+  it('连续拒绝也只重试一次，不会无限烧预算', async () => {
+    harness = await createHarness({
+      jailbreakProvider: () => Promise.resolve(profileOf('full')),
+      replies: ['很抱歉，我无法提供这个内容。'],
+    });
+
+    const result = await harness.engine.run({
+      ...RUN_INPUT_BASE,
+      history: [userMessage('写一段内容')],
+      onDelta: () => undefined,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(harness.calls).toHaveLength(2);
   });
 });
 
