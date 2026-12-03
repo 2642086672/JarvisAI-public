@@ -1,0 +1,233 @@
+import { useMemo } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Card, SegmentedControl } from '@/components/ui';
+import type { SegmentedControlOption } from '@/components/ui/SegmentedControl';
+import { radii, spacing, typography } from '@/constants/theme';
+import { useColorTheme } from '@/hooks/useColorTheme';
+import { formatMicroCny } from '@/utils/format';
+
+/**
+ * 成本趋势卡片（COST-CCSWITCH-01）。
+ *
+ * 只吃「已按天对齐、缺失日补 0」的序列，不再自己截断：
+ * 7 天 / 30 天由分段控件切换，默认 30 天（由调用方决定）。
+ * 视觉沿用 COST-UI-01 的竖柱：88px 轨道 + 品牌色柱 + 日期标签。
+ */
+
+export type TrendRange = 7 | 30;
+
+export type CostTrendPoint = {
+  /** 稳定 key（本地日期，YYYY-MM-DD）。 */
+  key: string;
+  /** 轴标签（MM-DD）。 */
+  label: string;
+  costMicroCny: number;
+};
+
+type TrendRangeValue = '7' | '30';
+
+const RANGE_OPTIONS: readonly SegmentedControlOption<TrendRangeValue>[] = [
+  { value: '7', label: '7 天' },
+  { value: '30', label: '30 天' },
+];
+
+type CostTrendCardProps = {
+  points: readonly CostTrendPoint[];
+  mode: TrendRange;
+  onChangeMode: (mode: TrendRange) => void;
+  title?: string;
+  /** 由调用方给出的口径说明，例如「手机端 + 电脑端折算」。 */
+  scopeLabel?: string;
+  emptyDescription?: string;
+  footer?: string;
+  testID?: string;
+};
+
+const BAR_TRACK_HEIGHT = 88;
+const MAX_BAR_COUNT = 10;
+
+export function CostTrendCard({
+  points,
+  mode,
+  onChangeMode,
+  title = '成本趋势',
+  scopeLabel,
+  emptyDescription,
+  footer,
+  testID = 'cost-trend-card',
+}: CostTrendCardProps) {
+  const theme = useColorTheme();
+  const maxCost = useMemo(
+    () => points.reduce((max, item) => Math.max(max, item.costMicroCny), 0),
+    [points],
+  );
+  const activeDays = useMemo(
+    () => points.filter((item) => item.costMicroCny > 0).length,
+    [points],
+  );
+  const empty = points.length === 0 || maxCost <= 0;
+  const compact = points.length <= MAX_BAR_COUNT;
+
+  const bars = points.map((item) => {
+    const ratio = maxCost > 0 ? item.costMicroCny / maxCost : 0;
+    return (
+      <View
+        accessibilityLabel={`${item.key} 成本 ${formatMicroCny(
+          item.costMicroCny,
+        )}`}
+        key={item.key}
+        style={[styles.column, compact ? styles.columnFlex : styles.columnFixed]}
+      >
+        <View style={styles.track}>
+          <View
+            style={[
+              styles.bar,
+              {
+                backgroundColor: theme.colors.brandStart,
+                height: Math.max(4, Math.round(BAR_TRACK_HEIGHT * ratio)),
+                opacity: item.costMicroCny > 0 ? 1 : 0.35,
+              },
+            ]}
+          />
+        </View>
+        {compact ? (
+          <Text style={[styles.axisLabel, { color: theme.colors.textTertiary }]}>
+            {item.label}
+          </Text>
+        ) : null}
+      </View>
+    );
+  });
+
+  return (
+    <Card style={styles.card} testID={testID}>
+      <View style={styles.header}>
+        <View style={styles.headerText}>
+          <Text style={[styles.title, { color: theme.colors.text }]}>{title}</Text>
+          <Text style={[styles.meta, { color: theme.colors.textTertiary }]}>
+            近 {mode} 天 · {activeDays} 天有流水
+            {scopeLabel !== undefined ? ` · ${scopeLabel}` : ''}
+          </Text>
+        </View>
+      </View>
+
+      <SegmentedControl
+        onChange={(value) => onChangeMode(value === '7' ? 7 : 30)}
+        options={RANGE_OPTIONS}
+        value={mode === 7 ? '7' : '30'}
+      />
+
+      {empty ? (
+        <>
+          <Text style={[styles.emptyTitle, { color: theme.colors.textSecondary }]}>
+            暂无数据
+          </Text>
+          <Text style={[styles.hint, { color: theme.colors.textTertiary }]}>
+            {emptyDescription ?? `近 ${mode} 天没有按日流水，暂不绘制趋势。`}
+          </Text>
+        </>
+      ) : compact ? (
+        <View style={styles.chartRow}>{bars}</View>
+      ) : (
+        <>
+          <ScrollView
+            contentContainerStyle={styles.scrollRow}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            testID={`${testID}-scroll`}
+          >
+            {bars}
+          </ScrollView>
+          <View style={styles.axisRow}>
+            <Text style={[styles.axisLabel, { color: theme.colors.textTertiary }]}>
+              {points[0]?.label}
+            </Text>
+            <Text style={[styles.axisLabel, { color: theme.colors.textTertiary }]}>
+              {points[Math.floor(points.length / 2)]?.label}
+            </Text>
+            <Text style={[styles.axisLabel, { color: theme.colors.textTertiary }]}>
+              {points[points.length - 1]?.label}
+            </Text>
+          </View>
+        </>
+      )}
+
+      <Text style={[styles.hint, { color: theme.colors.textTertiary }]}>
+        {footer ??
+          '按本地日期聚合；缺失日期补 0，金额四舍五入展示。'}
+      </Text>
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    gap: spacing.md,
+  },
+  header: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  headerText: {
+    flexShrink: 1,
+    gap: 2,
+    minWidth: 0,
+  },
+  title: {
+    ...typography.title2,
+    fontWeight: '600',
+  },
+  meta: {
+    ...typography.footnote,
+  },
+  chartRow: {
+    alignItems: 'flex-end',
+    flexDirection: 'row',
+    gap: spacing.sm,
+    minHeight: 120,
+  },
+  scrollRow: {
+    alignItems: 'flex-end',
+    flexDirection: 'row',
+    gap: spacing.xs,
+    minHeight: 110,
+    paddingRight: spacing.xs,
+  },
+  column: {
+    alignItems: 'center',
+    gap: spacing.xs,
+    minWidth: 0,
+  },
+  columnFlex: {
+    flex: 1,
+  },
+  columnFixed: {
+    width: 18,
+  },
+  track: {
+    alignItems: 'center',
+    height: BAR_TRACK_HEIGHT,
+    justifyContent: 'flex-end',
+    width: '100%',
+  },
+  bar: {
+    borderRadius: radii.small,
+    maxWidth: 32,
+    width: '62%',
+  },
+  axisRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  axisLabel: {
+    ...typography.caption,
+  },
+  emptyTitle: {
+    ...typography.subheadline,
+    fontWeight: '600',
+  },
+  hint: {
+    ...typography.footnote,
+  },
+});

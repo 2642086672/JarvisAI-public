@@ -18,6 +18,16 @@ import type {
   PcBridgeWorkspace,
 } from '@/types/bridge';
 import { PC_BRIDGE_RUN_STATUSES } from '@/types/bridge';
+import type {
+  CcSwitchAppBreakdown,
+  CcSwitchAvailabilityReason,
+  CcSwitchDailyPoint,
+  CcSwitchLogItem,
+  CcSwitchLogs,
+  CcSwitchModelBreakdown,
+  CcSwitchSummary,
+  CcSwitchTotals,
+} from '@/types/ccSwitchUsage';
 
 export type PcBridgeFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -199,6 +209,237 @@ export function mapRun(raw: unknown): PcBridgeRun | null {
   };
 }
 
+/* ------------------------------------------------------------------ *
+ * COST-CCSWITCH-01：电脑端用量只读接口
+ *
+ * 契约（snake_case）→ 领域模型（camelCase）的容错映射：
+ * - 未知 / 缺失 / 非法字段一律回落 0、null 或空数组，绝不抛非 PcBridgeError；
+ * - available=true 但核心结构非法（缺少 totals / items）才抛 invalid_response；
+ * - 金额保留服务端浮点原值，不在此处做汇率折算。
+ * ------------------------------------------------------------------ */
+
+export const CC_SWITCH_SUMMARY_DAYS_DEFAULT = 30;
+export const CC_SWITCH_SUMMARY_DAYS_MIN = 1;
+export const CC_SWITCH_SUMMARY_DAYS_MAX = 90;
+export const CC_SWITCH_LOGS_LIMIT_DEFAULT = 50;
+export const CC_SWITCH_LOGS_LIMIT_MIN = 1;
+export const CC_SWITCH_LOGS_LIMIT_MAX = 100;
+
+/** 把统计天数钳制到 1..90；非法输入回落默认 30。 */
+export function clampCcSwitchSummaryDays(days?: number | null): number {
+  if (days === null || days === undefined) {
+    return CC_SWITCH_SUMMARY_DAYS_DEFAULT;
+  }
+  const num = Number(days);
+  if (!Number.isFinite(num)) {
+    return CC_SWITCH_SUMMARY_DAYS_DEFAULT;
+  }
+  return Math.min(
+    CC_SWITCH_SUMMARY_DAYS_MAX,
+    Math.max(CC_SWITCH_SUMMARY_DAYS_MIN, Math.trunc(num)),
+  );
+}
+
+/** 把流水条数钳制到 1..100；非法输入回落默认 50。 */
+export function clampCcSwitchLogsLimit(limit?: number | null): number {
+  if (limit === null || limit === undefined) {
+    return CC_SWITCH_LOGS_LIMIT_DEFAULT;
+  }
+  const num = Number(limit);
+  if (!Number.isFinite(num)) {
+    return CC_SWITCH_LOGS_LIMIT_DEFAULT;
+  }
+  return Math.min(
+    CC_SWITCH_LOGS_LIMIT_MAX,
+    Math.max(CC_SWITCH_LOGS_LIMIT_MIN, Math.trunc(num)),
+  );
+}
+
+/** app_type 过滤只允许白名单字符；空值或非法值返回 null（不带该参数）。 */
+export function sanitizeCcSwitchAppTypeFilter(
+  appType?: string | null,
+): string | null {
+  if (typeof appType !== 'string') {
+    return null;
+  }
+  const trimmed = appType.trim();
+  return /^[A-Za-z0-9_-]{1,64}$/.test(trimmed) ? trimmed : null;
+}
+
+function asMoney(value: unknown): number {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+}
+
+function asNullableCount(value: unknown): number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const num = Number(value);
+  return Number.isFinite(num) ? Math.trunc(num) : null;
+}
+
+function invalidResponseError(): PcBridgeError {
+  return new PcBridgeError('invalid_response', ERROR_MESSAGES.invalid_response);
+}
+
+function mapCcSwitchReason(value: unknown): CcSwitchAvailabilityReason | null {
+  return value === 'db_not_found' || value === 'db_unavailable' ? value : null;
+}
+
+function mapCcSwitchTotals(raw: unknown): CcSwitchTotals {
+  const row = asRecord(raw);
+  if (row === null) {
+    return {
+      todayUsd: 0,
+      monthUsd: 0,
+      rangeUsd: 0,
+      requestCount: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+    };
+  }
+  return {
+    todayUsd: asMoney(row.today_usd),
+    monthUsd: asMoney(row.month_usd),
+    rangeUsd: asMoney(row.range_usd),
+    requestCount: asCount(row.request_count),
+    inputTokens: asCount(row.input_tokens),
+    outputTokens: asCount(row.output_tokens),
+    cacheReadTokens: asCount(row.cache_read_tokens),
+    cacheCreationTokens: asCount(row.cache_creation_tokens),
+  };
+}
+
+function mapCcSwitchAppBreakdown(raw: unknown): CcSwitchAppBreakdown | null {
+  const row = asRecord(raw);
+  if (row === null) {
+    return null;
+  }
+  return {
+    appType: asText(row.app_type) ?? '',
+    requestCount: asCount(row.request_count),
+    totalCostUsd: asMoney(row.total_cost_usd),
+    inputTokens: asCount(row.input_tokens),
+    outputTokens: asCount(row.output_tokens),
+    cacheReadTokens: asCount(row.cache_read_tokens),
+    cacheCreationTokens: asCount(row.cache_creation_tokens),
+  };
+}
+
+function mapCcSwitchModelBreakdown(raw: unknown): CcSwitchModelBreakdown | null {
+  const row = asRecord(raw);
+  if (row === null) {
+    return null;
+  }
+  return {
+    model: asText(row.model) ?? '',
+    providerName: asText(row.provider_name) ?? '',
+    requestCount: asCount(row.request_count),
+    totalCostUsd: asMoney(row.total_cost_usd),
+  };
+}
+
+function mapCcSwitchDailyPoint(raw: unknown): CcSwitchDailyPoint | null {
+  const row = asRecord(raw);
+  if (row === null) {
+    return null;
+  }
+  const date = asText(row.date);
+  if (date === null) {
+    return null;
+  }
+  return {
+    date,
+    requestCount: asCount(row.request_count),
+    totalCostUsd: asMoney(row.total_cost_usd),
+  };
+}
+
+function mapCcSwitchLogItem(raw: unknown): CcSwitchLogItem | null {
+  const row = asRecord(raw);
+  if (row === null) {
+    return null;
+  }
+  return {
+    requestId: asText(row.request_id) ?? asText(row.id) ?? '',
+    // 契约时间戳为秒；这里保留原始单位，合并账本时再换算毫秒。
+    createdAt: asCount(row.created_at),
+    appType: asText(row.app_type) ?? '',
+    providerName: asText(row.provider_name) ?? '',
+    model: asText(row.model) ?? '',
+    statusCode: asNullableCount(row.status_code),
+    inputTokens: asCount(row.input_tokens),
+    outputTokens: asCount(row.output_tokens),
+    cacheReadTokens: asCount(row.cache_read_tokens),
+    cacheCreationTokens: asCount(row.cache_creation_tokens),
+    totalCostUsd: asMoney(row.total_cost_usd),
+    dataSource: asText(row.data_source) ?? '',
+  };
+}
+
+/**
+ * 容错映射 summary 响应。
+ * available=true 时 totals 必须是对象；其余字段缺失一律补零 / 空数组。
+ */
+export function mapCcSwitchSummary(raw: unknown): CcSwitchSummary {
+  const row = asRecord(raw);
+  if (row === null || typeof row.available !== 'boolean') {
+    throw invalidResponseError();
+  }
+  const available = row.available;
+  const totalsRaw = asRecord(row.totals);
+  if (available && totalsRaw === null) {
+    throw invalidResponseError();
+  }
+  const byAppRaw = Array.isArray(row.by_app) ? row.by_app : [];
+  const byModelRaw = Array.isArray(row.by_model) ? row.by_model : [];
+  const dailyRaw = Array.isArray(row.daily_trend) ? row.daily_trend : [];
+
+  return {
+    available,
+    reason: mapCcSwitchReason(row.reason),
+    days: clampCcSwitchSummaryDays(asNullableCount(row.days)),
+    currency: 'USD',
+    asOf: asText(row.as_of),
+    totals: mapCcSwitchTotals(totalsRaw),
+    byApp: byAppRaw
+      .map(mapCcSwitchAppBreakdown)
+      .filter((item): item is CcSwitchAppBreakdown => item !== null),
+    byModel: byModelRaw
+      .map(mapCcSwitchModelBreakdown)
+      .filter((item): item is CcSwitchModelBreakdown => item !== null),
+    dailyTrend: dailyRaw
+      .map(mapCcSwitchDailyPoint)
+      .filter((item): item is CcSwitchDailyPoint => item !== null),
+  };
+}
+
+/**
+ * 容错映射 logs 响应。
+ * available=true 时 items 必须是数组（可为空）；单条脏数据被丢弃而不是整体失败。
+ */
+export function mapCcSwitchLogs(raw: unknown): CcSwitchLogs {
+  const row = asRecord(raw);
+  if (row === null || typeof row.available !== 'boolean') {
+    throw invalidResponseError();
+  }
+  const available = row.available;
+  if (available && !Array.isArray(row.items)) {
+    throw invalidResponseError();
+  }
+  const itemsRaw = Array.isArray(row.items) ? row.items : [];
+  return {
+    available,
+    reason: mapCcSwitchReason(row.reason),
+    items: itemsRaw
+      .map(mapCcSwitchLogItem)
+      .filter((item): item is CcSwitchLogItem => item !== null),
+  };
+}
+
 export class PcBridgeClient {
   private readonly baseUrl: string;
   private readonly token: string;
@@ -274,6 +515,37 @@ export class PcBridgeClient {
       `/runs/${encodeURIComponent(runId)}/cancel`,
     );
     return this.requireRun(body);
+  }
+
+  /**
+   * COST-CCSWITCH-01：电脑端（CC Switch）用量汇总，只读。
+   * days 钳制 1..90；数据库不可用时后端返回 available=false（HTTP 200）。
+   */
+  async getCcSwitchSummary(days = CC_SWITCH_SUMMARY_DAYS_DEFAULT): Promise<CcSwitchSummary> {
+    const normalized = clampCcSwitchSummaryDays(days);
+    const body = await this.request(
+      'GET',
+      `/usage/cc-switch/summary?days=${normalized}`,
+    );
+    return mapCcSwitchSummary(body);
+  }
+
+  /**
+   * COST-CCSWITCH-01：电脑端最近请求流水，只读。
+   * limit 钳制 1..100；appType 非白名单字符时忽略该过滤（不抛错）。
+   */
+  async getCcSwitchLogs(
+    limit = CC_SWITCH_LOGS_LIMIT_DEFAULT,
+    appType: string | null = null,
+  ): Promise<CcSwitchLogs> {
+    const clamped = clampCcSwitchLogsLimit(limit);
+    const filter = sanitizeCcSwitchAppTypeFilter(appType);
+    const query =
+      filter === null
+        ? `?limit=${clamped}`
+        : `?limit=${clamped}&app_type=${encodeURIComponent(filter)}`;
+    const body = await this.request('GET', `/usage/cc-switch/logs${query}`);
+    return mapCcSwitchLogs(body);
   }
 
   private mapList<T>(body: unknown, mapper: (raw: unknown) => T | null): T[] {

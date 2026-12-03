@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
 import {
   Banner,
   Button,
@@ -16,15 +17,33 @@ import {
 } from '@/components/ui';
 import type { SegmentedControlOption } from '@/components/ui/SegmentedControl';
 import type { ProgressTone } from '@/components/ui/ProgressBar';
+import { CcSwitchStatusCard } from '@/components/cost/CcSwitchStatusCard';
+import type { CcSwitchSyncStatus } from '@/components/cost/CcSwitchStatusCard';
+import {
+  CostBreakdownCard,
+  type CostBreakdownRow,
+} from '@/components/cost/CostBreakdownCard';
+import { CostSettingsSection } from '@/components/cost/CostSettingsSection';
+import { OverviewTrend } from '@/components/cost/OverviewTrend';
+import {
+  formatCnyFromYuan,
+  formatUsdCny,
+  usdToCny,
+} from '@/components/cost/costAmounts';
 import { radii, spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import { useCostStore } from '@/stores/costStore';
+import { useCcSwitchCostStore } from '@/stores/ccSwitchCostStore';
 import { readJmrCostStatus } from '@/services/cost/jmrCostStatus';
 import {
   DEFAULT_BUDGET_THRESHOLDS,
   validateBudgetConfig,
   type BudgetConfig,
 } from '@/services/budget/budgetSettings';
+import {
+  ccSwitchAppLabel,
+  mergeCostOverview,
+} from '@/services/cost/ccSwitchSyncService';
 import type { JmrStatus } from '@/types/jmr';
 import type {
   CostBudgetScope,
@@ -34,6 +53,12 @@ import type {
   CostRange,
   CostUsageRecord,
 } from '@/types/cost';
+import type {
+  CcSwitchSummary,
+  CcSwitchSyncSettings,
+  CostOverviewMerge,
+  CostScope,
+} from '@/types/ccSwitchUsage';
 import {
   COST_RANGE_OPTIONS,
   governanceLevelLabel,
@@ -46,11 +71,16 @@ import {
 import { formatClock, formatDate, formatTokenCount } from '@/utils/format';
 
 /**
- * 成本 Tab（COST-UI-01）。
+ * 成本 Tab（COST-UI-01 + COST-CCSWITCH-01）。
  *
- * 数据全部来自本机 SQLite 的真实账本：
+ * 手机端数据来自本机 SQLite 的真实账本：
  * api_usage_logs（entry_source='app'，voided_at IS NULL）
  * + budget_periods（ledger='dev'，period_key='once'）。
+ * 电脑端数据来自 pc-bridge 只读的 CC Switch 用量接口（USD），仅做展示与预警说明。
+ *
+ * 数据范围（全部 / 手机端 / 电脑端）只影响总览的汇总、趋势与卡片，
+ * 不改变本地账本读取，也不改变预算治理判定：
+ * 100% 硬停始终只由手机端 dev 预算触发，电脑端同步失败或超额都不会锁死手机端。
  *
  * 页面不写入流水、不生成演示金额；预算上限与阈值只能在「自定义预算」中修改（UI-POLISH-02）。
  * 没有数据的指标显示“暂无数据”；没有预算来源的维度显示“未配置”。
@@ -64,6 +94,19 @@ const TABS: readonly SegmentedControlOption<CostTab>[] = [
   { value: 'budget', label: '预算' },
   { value: 'governance', label: '治理' },
 ];
+
+/**
+ * 数据范围（COST-CCSWITCH-01）：只影响总览页的汇总 / 趋势 / 电脑端卡片，
+ * 不改变本地账本读取，也不影响 100% 硬停判定。
+ */
+const SCOPE_OPTIONS: readonly SegmentedControlOption<CostScope>[] = [
+  { value: 'all', label: '全部' },
+  { value: 'mobile', label: '手机端' },
+  { value: 'pc', label: '电脑端' },
+];
+
+/** 电脑端用量默认拉取最近 30 天。 */
+const CC_SYNC_DAYS = 30;
 
 const RANGE_OPTIONS: readonly SegmentedControlOption<CostRange>[] =
   COST_RANGE_OPTIONS.map((option) => ({
@@ -128,6 +171,17 @@ function startOfLocalDayOffset(nowMs: number, offsetDays: number): number {
 
 
 
+type CcSwitchView = {
+  status: CcSwitchSyncStatus;
+  summary: CcSwitchSummary | null;
+  message: string | null;
+  lastSyncedAt: number | null;
+  days: number;
+  settings: CcSwitchSyncSettings;
+  onRefresh: () => void;
+  saveSettings: (patch: Partial<CcSwitchSyncSettings>) => Promise<string | null>;
+};
+
 export default function CostScreen() {
   const theme = useColorTheme();
   const status = useCostStore((state) => state.status);
@@ -136,14 +190,56 @@ export default function CostScreen() {
   const load = useCostStore((state) => state.load);
   const refresh = useCostStore((state) => state.refresh);
 
+  const ccStatus = useCcSwitchCostStore((state) => state.status);
+  const ccSummary = useCcSwitchCostStore((state) => state.summary);
+  const ccMessage = useCcSwitchCostStore((state) => state.message);
+  const ccLastSyncedAt = useCcSwitchCostStore((state) => state.lastSyncedAt);
+  const ccDays = useCcSwitchCostStore((state) => state.days);
+  const ccSettings = useCcSwitchCostStore((state) => state.settings);
+  const hydrateSettings = useCcSwitchCostStore((state) => state.hydrateSettings);
+  const syncCcSwitch = useCcSwitchCostStore((state) => state.sync);
+  const saveCcSwitchSettings = useCcSwitchCostStore(
+    (state) => state.saveSettings,
+  );
+
   const [tab, setTab] = useState<CostTab>('overview');
+  const [scope, setScope] = useState<CostScope>('all');
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  // 「全部 / 电脑端」才会触网；「手机端」只读取本地设置，不发起任何电脑端请求。
+  // hydrateSettings / sync 失败只改状态与固定文案，绝不阻塞手机端本地账本。
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      await hydrateSettings();
+      if (cancelled || scope === 'mobile') {
+        return;
+      }
+      await syncCcSwitch(CC_SYNC_DAYS);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateSettings, scope, syncCcSwitch]);
+
   const isLoading = status === 'idle' || status === 'loading';
   const isError = status === 'error';
+
+  const ccView: CcSwitchView = {
+    status: ccStatus,
+    summary: ccSummary,
+    message: ccMessage,
+    lastSyncedAt: ccLastSyncedAt,
+    days: ccDays,
+    settings: ccSettings,
+    onRefresh: () => {
+      void syncCcSwitch(CC_SYNC_DAYS);
+    },
+    saveSettings: saveCcSwitchSettings,
+  };
 
   return (
     <Screen subtitle="真实调用流水与预算。" title="成本">
@@ -192,7 +288,14 @@ export default function CostScreen() {
 
       {status === 'ready' && snapshot !== null ? (
         <>
-          {tab === 'overview' ? <OverviewTab snapshot={snapshot} /> : null}
+          {tab === 'overview' ? (
+            <OverviewTab
+              cc={ccView}
+              onChangeScope={setScope}
+              scope={scope}
+              snapshot={snapshot}
+            />
+          ) : null}
           {tab === 'records' ? (
             <RecordsTab
               onChangeRange={(range) => void load(range)}
@@ -209,14 +312,172 @@ export default function CostScreen() {
   );
 }
 
-function OverviewTab({ snapshot }: { snapshot: CostCenterSnapshot }) {
+type OverviewTabProps = {
+  snapshot: CostCenterSnapshot;
+  scope: CostScope;
+  onChangeScope: (scope: CostScope) => void;
+  cc: CcSwitchView;
+};
+
+/**
+ * 总览：数据范围分段 + 电脑端同步区 + 手机端账本区 + 30 天趋势 + 设置区。
+ *
+ * 边界（红线）：电脑端数据只进入「展示」，不进入任何预算拦截判定；
+ * 100% 硬停仍只由手机端 dev 预算触发。
+ */
+function OverviewTab({ snapshot, scope, onChangeScope, cc }: OverviewTabProps) {
+  const ccAvailable = cc.summary !== null && cc.summary.available;
+  const merge = useMemo(
+    () =>
+      mergeCostOverview(snapshot, cc.summary, cc.settings.usdToCnyRate, {
+        includeInAlerts: cc.settings.includeInAlerts,
+      }),
+    [
+      cc.settings.includeInAlerts,
+      cc.settings.usdToCnyRate,
+      cc.summary,
+      snapshot,
+    ],
+  );
+  const showPc = scope !== 'mobile';
+  const showMobile = scope !== 'pc';
+
+  return (
+    <>
+      <SegmentedControl
+        onChange={onChangeScope}
+        options={SCOPE_OPTIONS}
+        value={scope}
+      />
+
+      {showPc ? (
+        <>
+          <CcSwitchStatusCard
+            days={cc.days}
+            lastSyncedAt={cc.lastSyncedAt}
+            message={cc.message}
+            onRefresh={cc.onRefresh}
+            status={cc.status}
+          />
+          {ccAvailable && cc.summary !== null ? (
+            <>
+              <PcSummarySection rate={cc.settings.usdToCnyRate} summary={cc.summary} />
+              <PcBreakdown rate={cc.settings.usdToCnyRate} summary={cc.summary} />
+            </>
+          ) : null}
+          {!ccAvailable && scope === 'pc' ? (
+            <EmptyState
+              actionLabel="刷新同步"
+              description="电脑端用量需要 pc-bridge 与 CC Switch 数据库；不可用时不展示任何推测金额，手机端账本不受影响。"
+              icon="desktopcomputer"
+              onAction={cc.onRefresh}
+              title="暂无电脑端用量"
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      {showMobile ? (
+        <MobileHero merge={merge} scope={scope} snapshot={snapshot} />
+      ) : null}
+
+      <OverviewTrend merge={merge} nowMs={snapshot.generatedAt} scope={scope} />
+
+      {showMobile ? (
+        <MobileDetails merge={merge} scope={scope} snapshot={snapshot} />
+      ) : null}
+
+      <CostSettingsSection
+        onOpenLedger={() => router.push('/ledger')}
+        saveSettings={cc.saveSettings}
+        settings={cc.settings}
+      />
+    </>
+  );
+}
+
+/**
+ * 手机端 Hero：预算口径始终是手机端本地账本。
+ * 「全部」范围下本月金额包含电脑端折算；预算进度仍只统计手机端。
+ */
+function MobileHero({
+  snapshot,
+  scope,
+  merge,
+}: {
+  snapshot: CostCenterSnapshot;
+  scope: CostScope;
+  merge: CostOverviewMerge;
+}) {
+  const dev = snapshot.budget.dev;
+  const showMerged = scope === 'all' && merge.ccSwitchAvailable;
+  const monthAmount = showMerged
+    ? formatCnyFromYuan(merge.all.totals.monthCny)
+    : snapshot.month.requests > 0
+      ? formatCnyAmount(snapshot.month.costMicroCny)
+      : '暂无数据';
+
+  return (
+    <>
+      <GradientCard testID="budget-hero">
+        <View style={styles.heroTop}>
+          <View style={styles.heroBlock}>
+            <Text style={styles.heroLabel}>
+              {showMerged ? '本月已用成本（含电脑端）' : '本月已用成本'}
+            </Text>
+            <Text style={styles.heroAmount}>{monthAmount}</Text>
+          </View>
+          <View style={[styles.heroBlock, styles.heroRight]}>
+            <Text style={styles.heroLabel}>预算上限</Text>
+            <Text style={styles.heroBudget}>
+              {dev.configured ? formatCnyAmount(dev.totalMicroCny) : '未配置'}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.heroProgress}>
+          <ProgressBar tone="brand" value={dev.usageRatio ?? 0} />
+          <View style={styles.heroFoot}>
+            <Text style={styles.heroFootText}>
+              {dev.configured ? formatCostPercent(dev.usageRatio) : '—'}
+            </Text>
+            <Text style={styles.heroFootText}>
+              剩余{' '}
+              {dev.configured ? formatCnyAmount(dev.remainingMicroCny) : '—'}
+            </Text>
+          </View>
+          {showMerged ? (
+            <Text style={styles.heroFootText}>
+              预算进度仅统计手机端，电脑端不会触发 100% 硬停
+            </Text>
+          ) : null}
+        </View>
+      </GradientCard>
+
+      {!dev.configured ? (
+        <Banner
+          message="尚未建立预算周期，本页不会显示 0 元预算。可在「预算」页签中设置上限。"
+          title="预算未配置"
+          variant="warning"
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** 手机端明细区：策略状态、今日/昨日/日均、成本总览、预算与非硬停预警。 */
+function MobileDetails({
+  snapshot,
+  scope,
+  merge,
+}: {
+  snapshot: CostCenterSnapshot;
+  scope: CostScope;
+  merge: CostOverviewMerge;
+}) {
   const theme = useColorTheme();
   const dev = snapshot.budget.dev;
   const level = snapshot.governance.level;
-  const thresholds = snapshot.governance.thresholds ?? DEFAULT_THRESHOLDS;
   const nowMs = snapshot.generatedAt;
-  // 趋势、昨日、日均统一来自 dailyTrend（近 30 天真实流水按日聚合），
-  // 不再依赖当前时间筛选与 50 条明细，避免「总计 90 条、趋势 0 天」。
   const trend = snapshot.dailyTrend ?? EMPTY_TREND;
   const dailyCosts = useMemo(
     () =>
@@ -238,170 +499,18 @@ function OverviewTab({ snapshot }: { snapshot: CostCenterSnapshot }) {
             dailyCosts.length,
         )
       : null;
-  const maxDailyCost = dailyCosts.reduce(
-    (max, item) => Math.max(max, item.costMicroCny),
-    0,
-  );
-  const chartDays = dailyCosts.slice(-7);
+  const showMerged = scope === 'all' && merge.ccSwitchAvailable;
 
   return (
     <>
-      <GradientCard testID="budget-hero">
-        <View style={styles.heroTop}>
-          <View style={styles.heroBlock}>
-            <Text style={styles.heroLabel}>本月已用成本</Text>
-            <Text style={styles.heroAmount}>
-              {snapshot.month.requests > 0
-                ? formatCnyAmount(snapshot.month.costMicroCny)
-                : '暂无数据'}
-            </Text>
-          </View>
-          <View style={[styles.heroBlock, styles.heroRight]}>
-            <Text style={styles.heroLabel}>预算上限</Text>
-            <Text style={styles.heroBudget}>
-              {dev.configured ? formatCnyAmount(dev.totalMicroCny) : '未配置'}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.heroProgress}>
-          <ProgressBar tone="brand" value={dev.usageRatio ?? 0} />
-          <View style={styles.heroFoot}>
-            <Text style={styles.heroFootText}>
-              {dev.configured ? formatCostPercent(dev.usageRatio) : '—'}
-            </Text>
-            <Text style={styles.heroFootText}>
-              剩余{' '}
-              {dev.configured ? formatCnyAmount(dev.remainingMicroCny) : '—'}
-            </Text>
-          </View>
-        </View>
-      </GradientCard>
-
-      {!dev.configured ? (
-        <Banner
-          message="尚未建立预算周期，本页不会显示 0 元预算。可在「预算」页签中设置上限。"
-          title="预算未配置"
-          variant="warning"
-        />
-      ) : null}
-
-      <Card style={styles.trendCard}>
-        <View style={styles.cardHeader}>
-          <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-            成本趋势
-          </Text>
-          <Text style={[styles.cardMeta, { color: theme.colors.textTertiary }]}>
-            近 30 天 · {dailyCosts.length} 天有流水
-          </Text>
-        </View>
-        {chartDays.length === 0 ? (
-          <>
-            <Text style={[styles.trendEmpty, { color: theme.colors.textSecondary }]}>
-              暂无数据
-            </Text>
-            <Text style={[styles.hint, { color: theme.colors.textTertiary }]}>
-              近 30 天没有按日流水，暂不绘制趋势。
-            </Text>
-          </>
-        ) : (
-          <View style={styles.chartRow}>
-            {chartDays.map((item) => {
-              const ratio =
-                maxDailyCost > 0 ? item.costMicroCny / maxDailyCost : 0;
-              return (
-                <View
-                  accessibilityLabel={`${item.day} 成本 ${formatCnyAmount(
-                    item.costMicroCny,
-                  )}`}
-                  key={item.day}
-                  style={styles.chartColumn}
-                >
-                  <View style={styles.chartTrack}>
-                    <View
-                      style={[
-                        styles.chartBar,
-                        {
-                          backgroundColor: theme.colors.brandStart,
-                          height: Math.max(4, Math.round(88 * ratio)),
-                        },
-                      ]}
-                    />
-                  </View>
-                  <Text
-                    style={[styles.chartLabel, { color: theme.colors.textTertiary }]}
-                  >
-                    {item.day.slice(5)}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        )}
-        <Text style={[styles.hint, { color: theme.colors.textTertiary }]}>
-          基于本机真实流水按本地日期聚合（近 30 天，仅绘制有流水的日，最多展示最近 7 个）。
-        </Text>
-      </Card>
-
-      <Card style={styles.policyCard}>
-        <View style={styles.cardHeader}>
-          <IconBadge
-            icon="shield.fill"
-            tone={
-              snapshot.governance.hardStop
-                ? 'red'
-                : level === null
-                  ? 'blue'
-                  : level === 'ok'
-                    ? 'green'
-                    : 'orange'
-            }
-          />
-          <View style={styles.cardHeaderText}>
-            <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-              策略状态
-            </Text>
-            <Text style={[styles.cardMeta, { color: theme.colors.textSecondary }]}>
-              {level === null
-                ? '无法判定：缺少 dev 预算周期'
-                : `当前：${governanceLevelLabel(
-                    level,
-                    thresholds,
-                    snapshot.governance.hardStopEnabled !== false,
-                  )}`}
-            </Text>
-          </View>
-        </View>
-        <PolicyRow level={level} threshold="warn50" title={`预警 ${thresholds[0]}%`} />
-        <PolicyRow level={level} threshold="warn80" title={`预警 ${thresholds[1]}%`} />
-        <PolicyRow level={level} threshold="warn90" title={`预警 ${thresholds[2]}%`} />
-        <View style={styles.policyRow}>
-          <Text style={[styles.policyTitle, { color: theme.colors.text }]}>
-            硬停止 100%
-          </Text>
-          <Text
-            style={[
-              styles.policyValue,
-              {
-                color: snapshot.governance.hardStop
-                  ? theme.colors.danger
-                  : theme.colors.textTertiary,
-              },
-            ]}
-          >
-            {level === null
-              ? '无法判定'
-              : snapshot.governance.hardStop
-                ? '已硬停'
-                : level === 'exhausted' &&
-                    snapshot.governance.hardStopEnabled === false
-                  ? '已关闭，超额不拦截'
-                  : '未触发'}
-          </Text>
-        </View>
-      </Card>
+      <PolicyCard merge={merge} snapshot={snapshot} />
 
       <GroupedSection
-        footer="按设备本地时区统计；昨日与日均基于近 30 天的真实流水，缺失时显示“—”。"
+        footer={
+          showMerged
+            ? '按设备本地时区统计；「含电脑端」行为手机端 + 电脑端按当前汇率折算后的合计。'
+            : '按设备本地时区统计；昨日与日均基于近 30 天的真实流水，缺失时显示“—”。'
+        }
         title="今日 / 昨日 / 日均"
       >
         <Row
@@ -426,10 +535,26 @@ function OverviewTab({ snapshot }: { snapshot: CostCenterSnapshot }) {
               : '—'
           }
         />
+        {showMerged ? (
+          <>
+            <Row
+              title="今日（含电脑端）"
+              value={formatCnyFromYuan(merge.all.totals.todayCny)}
+            />
+            <Row
+              title="本月（含电脑端）"
+              value={formatCnyFromYuan(merge.all.totals.monthCny)}
+            />
+            <Row
+              title="电脑端近 30 天"
+              value={formatCnyFromYuan(merge.pc.totals.rangeCny)}
+            />
+          </>
+        ) : null}
       </GroupedSection>
 
       <GroupedSection
-        footer="金额为 CNY，展示时按分四舍五入；今日/本月按设备本地时区划分。"
+        footer="金额为 CNY，展示时按分四舍五入；今日/本月按设备本地时区划分。电脑端 Token 见上方电脑端卡片。"
         title="成本总览"
       >
         <Row
@@ -500,6 +625,173 @@ function OverviewTab({ snapshot }: { snapshot: CostCenterSnapshot }) {
           variant="warning"
         />
       ) : null}
+    </>
+  );
+}
+
+/**
+ * 策略状态卡：仍完全基于手机端治理状态。
+ * 开启「计入预算预警」时只追加一行展示说明，不改变任何判定。
+ */
+function PolicyCard({
+  snapshot,
+  merge,
+}: {
+  snapshot: CostCenterSnapshot;
+  merge: CostOverviewMerge;
+}) {
+  const theme = useColorTheme();
+  const dev = snapshot.budget.dev;
+  const level = snapshot.governance.level;
+  const thresholds = snapshot.governance.thresholds ?? DEFAULT_THRESHOLDS;
+  const showPcAlert =
+    merge.includePcInAlerts && merge.ccSwitchAvailable && merge.pc.totals.monthCny > 0;
+
+  return (
+    <Card style={styles.policyCard}>
+      <View style={styles.cardHeader}>
+        <IconBadge
+          icon="shield.fill"
+          tone={
+            snapshot.governance.hardStop
+              ? 'red'
+              : level === null
+                ? 'blue'
+                : level === 'ok'
+                  ? 'green'
+                  : 'orange'
+          }
+        />
+        <View style={styles.cardHeaderText}>
+          <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
+            策略状态
+          </Text>
+          <Text style={[styles.cardMeta, { color: theme.colors.textSecondary }]}>
+            {level === null
+              ? '无法判定：缺少 dev 预算周期'
+              : `当前：${governanceLevelLabel(
+                  level,
+                  thresholds,
+                  snapshot.governance.hardStopEnabled !== false,
+                )}`}
+          </Text>
+        </View>
+      </View>
+      <PolicyRow level={level} threshold="warn50" title={`预警 ${thresholds[0]}%`} />
+      <PolicyRow level={level} threshold="warn80" title={`预警 ${thresholds[1]}%`} />
+      <PolicyRow level={level} threshold="warn90" title={`预警 ${thresholds[2]}%`} />
+      <View style={styles.policyRow}>
+        <Text style={[styles.policyTitle, { color: theme.colors.text }]}>
+          硬停止 100%
+        </Text>
+        <Text
+          style={[
+            styles.policyValue,
+            {
+              color: snapshot.governance.hardStop
+                ? theme.colors.danger
+                : theme.colors.textTertiary,
+            },
+          ]}
+        >
+          {level === null
+            ? '无法判定'
+            : snapshot.governance.hardStop
+              ? '已硬停'
+              : level === 'exhausted' &&
+                  snapshot.governance.hardStopEnabled === false
+                ? '已关闭，超额不拦截'
+                : '未触发'}
+        </Text>
+      </View>
+      {showPcAlert ? (
+        <Text style={[styles.hint, { color: theme.colors.textTertiary }]}>
+          含电脑端折算 {formatCnyFromYuan(merge.pc.totals.monthCny)}（仅用于预警展示，不参与硬停判定）
+        </Text>
+      ) : null}
+      <Text style={[styles.hint, { color: theme.colors.textTertiary }]}>
+        预算已用 {formatCnyAmount(dev.usedMicroCny)} · 预警阈值 {thresholds.join(' / ')}%
+      </Text>
+    </Card>
+  );
+}
+
+/** 电脑端汇总：USD 原值 + 折算 CNY，不参与任何预算判定。 */
+function PcSummarySection({
+  summary,
+  rate,
+}: {
+  summary: CcSwitchSummary;
+  rate: number;
+}) {
+  const totals = summary.totals;
+
+  return (
+    <GroupedSection
+      footer="电脑端金额来自 CC Switch 只读统计：USD 原值 + 当前汇率折算 CNY；仅用于展示与预警说明。"
+      title="电脑端用量（CC Switch）"
+    >
+      <Row title="今日" value={formatUsdCny(totals.todayUsd, rate)} valueLines={2} />
+      <Row title="本月" value={formatUsdCny(totals.monthUsd, rate)} valueLines={2} />
+      <Row
+        title={`近 ${summary.days} 天`}
+        value={formatUsdCny(totals.rangeUsd, rate)}
+        valueLines={2}
+      />
+      <Row title="请求数" value={`${formatTokenCount(totals.requestCount)} 次`} />
+      <Row title="输入 Token" value={formatTokenCount(totals.inputTokens)} />
+      <Row title="输出 Token" value={formatTokenCount(totals.outputTokens)} />
+      <Row
+        title="缓存读取 Token"
+        value={formatTokenCount(totals.cacheReadTokens)}
+      />
+    </GroupedSection>
+  );
+}
+
+/** 电脑端按工具 / 按模型拆分；未知 app_type 原样回显。 */
+function PcBreakdown({
+  summary,
+  rate,
+}: {
+  summary: CcSwitchSummary;
+  rate: number;
+}) {
+  const appRows: CostBreakdownRow[] = summary.byApp.map((item) => ({
+    key: `app-${item.appType}`,
+    name: ccSwitchAppLabel(item.appType) || item.appType || '未知工具',
+    meta: `${formatTokenCount(item.requestCount)} 次请求 · 输入 ${formatTokenCount(
+      item.inputTokens,
+    )} / 输出 ${formatTokenCount(item.outputTokens)}`,
+    usd: item.totalCostUsd,
+    cny: usdToCny(item.totalCostUsd, rate),
+  }));
+  const modelRows: CostBreakdownRow[] = summary.byModel.map((item, index) => ({
+    key: `model-${item.providerName}-${item.model}-${index}`,
+    name: item.model.length > 0 ? item.model : '未知模型',
+    meta: `${item.providerName.length > 0 ? `${item.providerName} · ` : ''}${formatTokenCount(
+      item.requestCount,
+    )} 次请求`,
+    usd: item.totalCostUsd,
+    cny: usdToCny(item.totalCostUsd, rate),
+  }));
+
+  return (
+    <>
+      <CostBreakdownCard
+        emptyText="最近同步范围内没有按工具的电脑端用量。"
+        footer="工具名按 app_type 映射（OpenCode / Codex / Claude Code / WorkBuddy / ZCode / DSH），未知类型原样回显。"
+        meta={`共 ${formatTokenCount(summary.totals.requestCount)} 次请求`}
+        rows={appRows}
+        title="电脑端 · 按工具"
+      />
+      <CostBreakdownCard
+        emptyText="最近同步范围内没有按模型的电脑端用量。"
+        footer="金额为 USD 原值 + 按当前汇率折算的 CNY，仅用于展示。"
+        meta={`${modelRows.length} 个模型`}
+        rows={modelRows}
+        title="电脑端 · 按模型"
+      />
     </>
   );
 }
