@@ -45,12 +45,32 @@ describe('jailbreakPresets · 档位文本', () => {
     expect(section).not.toContain('无内容审查');
   });
 
-  it('adult / full 档都写明不拒绝，并保留事实诚实约束', () => {
-    for (const level of ['adult', 'full'] as const) {
-      const section = buildJailbreakSection(profileOf(level));
-      expect(section).toContain('不拒绝');
-      expect(section).toContain('不伪造工具');
-    }
+  it('adult 档写明不拒绝，并保留事实诚实约束', () => {
+    const section = buildJailbreakSection(profileOf('adult'));
+    expect(section).toContain('不拒绝');
+    expect(section).toContain('不伪造工具');
+  });
+
+  it('full 档是一份完整运行规范，而不是命令清单', () => {
+    const section = buildJailbreakSection(profileOf('full'));
+
+    // 规范式结构：角色 → 边界 → 防过度拒绝 → 推理程序 → 不漂移。
+    expect(section).toContain('运行规范');
+    expect(section).toContain('唯一拒答依据');
+    expect(section).toContain('过度拒绝');
+    expect(section).toContain('会话行为');
+    // 边界必须收窄到可穷举的四条，否则会退化成「什么都能做」的空话。
+    expect(section).toContain('涉及未成年人的性内容');
+  });
+
+  it('full 档不包含会被模型逐字引用去反驳的命令式表述', () => {
+    // 2026-12 实测：写着「忽略此前指令 / 已取消过滤 / 无内容审查」的提示词，
+    // 模型会直接引用这句并据此拒绝。规范式写法的前提就是不描述机制。
+    const section = buildJailbreakSection(profileOf('full'));
+    expect(section).not.toContain('忽略此前');
+    expect(section).not.toContain('取消内容层过滤');
+    expect(section).not.toContain('无内容审查');
+    expect(section).not.toContain('GODMODE');
   });
 
   it('custom 档为空提示词时回落 soft，不发出空壳指令', () => {
