@@ -320,7 +320,8 @@ type OverviewTabProps = {
 };
 
 /**
- * 总览：数据范围分段 + 电脑端同步区 + 手机端账本区 + 30 天趋势 + 设置区。
+ * 总览：数据范围分段 + 电脑端同步状态 + 手机端 Hero + 趋势图 + 明细（电脑端拆分 / 手机端策略与今日昨日日均）+ 设置区。
+ * 布局约定：图表在上、明细在下；电脑端明细即使同步成功也排在趋势图之后。
  *
  * 边界（红线）：电脑端数据只进入「展示」，不进入任何预算拦截判定；
  * 100% 硬停仍只由手机端 dev 预算触发。
@@ -351,37 +352,38 @@ function OverviewTab({ snapshot, scope, onChangeScope, cc }: OverviewTabProps) {
       />
 
       {showPc ? (
-        <>
-          <CcSwitchStatusCard
-            days={cc.days}
-            lastSyncedAt={cc.lastSyncedAt}
-            message={cc.message}
-            onRefresh={cc.onRefresh}
-            status={cc.status}
-          />
-          {ccAvailable && cc.summary !== null ? (
-            <>
-              <PcSummarySection rate={cc.settings.usdToCnyRate} summary={cc.summary} />
-              <PcBreakdown rate={cc.settings.usdToCnyRate} summary={cc.summary} />
-            </>
-          ) : null}
-          {!ccAvailable && scope === 'pc' ? (
-            <EmptyState
-              actionLabel="刷新同步"
-              description="电脑端用量需要 pc-bridge 与 CC Switch 数据库；不可用时不展示任何推测金额，手机端账本不受影响。"
-              icon="desktopcomputer"
-              onAction={cc.onRefresh}
-              title="暂无电脑端用量"
-            />
-          ) : null}
-        </>
+        <CcSwitchStatusCard
+          days={cc.days}
+          lastSyncedAt={cc.lastSyncedAt}
+          message={cc.message}
+          onRefresh={cc.onRefresh}
+          status={cc.status}
+        />
       ) : null}
 
       {showMobile ? (
         <MobileHero merge={merge} scope={scope} snapshot={snapshot} />
       ) : null}
 
+      {/* 图表在上：趋势只作为概览，明细统一排在其后。 */}
       <OverviewTrend merge={merge} nowMs={snapshot.generatedAt} scope={scope} />
+
+      {showPc && ccAvailable && cc.summary !== null ? (
+        <>
+          <PcSummarySection rate={cc.settings.usdToCnyRate} summary={cc.summary} />
+          <PcBreakdown rate={cc.settings.usdToCnyRate} summary={cc.summary} />
+        </>
+      ) : null}
+
+      {showPc && !ccAvailable && scope === 'pc' ? (
+        <EmptyState
+          actionLabel="刷新同步"
+          description="电脑端用量需要 pc-bridge 与 CC Switch 数据库；不可用时不展示任何推测金额，手机端账本不受影响。"
+          icon="desktopcomputer"
+          onAction={cc.onRefresh}
+          title="暂无电脑端用量"
+        />
+      ) : null}
 
       {showMobile ? (
         <MobileDetails merge={merge} scope={scope} snapshot={snapshot} />
