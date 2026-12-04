@@ -233,7 +233,12 @@ export default function App() {
                 {health ? `守护进程 v${health.version}` : "守护进程离线"}
               </Badge>
               <Badge kind={health?.jme_connected ? "ok" : "neutral"} dot>
-                JME {health?.jme_connected ? "已连接" : "未连接"}
+                JME{" "}
+                {health?.jme_connected
+                  ? typeof health.jme_memory_count === "number"
+                    ? `已连接 · ${health.jme_memory_count} 条`
+                    : "已连接"
+                  : "未连接"}
               </Badge>
               <Badge kind={health?.cc_switch_available ? "ok" : "neutral"} dot>
                 CC Switch {health?.cc_switch_available ? "可用" : "缺失"}

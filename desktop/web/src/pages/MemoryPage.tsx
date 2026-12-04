@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { MemoryItem } from "../api/types";
+import type { EmbeddedJmeImportReport, MemoryItem, MemoryStatus } from "../api/types";
 import { useApp } from "../context";
 import { formatNumber, shortTime, useAsync, usePolling } from "../hooks";
 import { Badge, Banner, Card, Empty, Field, Modal, Spinner } from "../components/ui";
@@ -15,10 +15,10 @@ export default function MemoryPage() {
   const [offset, setOffset] = useState(0);
   const [typeFilter, setTypeFilter] = useState("");
 
-  const status = useAsync(() => client.memoryStatus(), [], {});
+  const status = useAsync(() => client.jmeStatus(), [], {});
   const list = useAsync(
     () =>
-      client.memoryList({
+      client.jmeList({
         q: committedQuery || undefined,
         limit: PAGE_SIZE,
         offset,
@@ -33,18 +33,27 @@ export default function MemoryPage() {
   const [editSummary, setEditSummary] = useState("");
   const [editImportance, setEditImportance] = useState(5);
   const [saving, setSaving] = useState(false);
+
   const [creating, setCreating] = useState(false);
   const [newType, setNewType] = useState("SEMANTIC");
   const [newContent, setNewContent] = useState("");
   const [newSummary, setNewSummary] = useState("");
   const [newImportance, setNewImportance] = useState(5);
-  const [showConnect, setShowConnect] = useState(false);
-  const [jmeUrl, setJmeUrl] = useState("");
-  const [jmeToken, setJmeToken] = useState("");
 
-  const items = list.data?.items ?? [];
-  const total = list.data?.total ?? 0;
-  const connected = list.data?.connected ?? false;
+  const [showImport, setShowImport] = useState(false);
+  const [importPath, setImportPath] = useState("./jme/data/jme.db");
+  const [importPreview, setImportPreview] = useState<EmbeddedJmeImportReport | null>(null);
+  const [importing, setImporting] = useState(false);
+
+  const [showExternal, setShowExternal] = useState(false);
+  const [extUrl, setExtUrl] = useState("");
+  const [extToken, setExtToken] = useState("");
+  const [extStatus, setExtStatus] = useState<MemoryStatus | null>(null);
+  const [extLoading, setExtLoading] = useState(false);
+
+  const items = list.data?.data ?? [];
+  const total = list.data?.meta?.total ?? 0;
+  const connected = status.data?.connected ?? false;
 
   useEffect(() => {
     if (!selected) return;
@@ -69,12 +78,12 @@ export default function MemoryPage() {
     if (!selected) return;
     setSaving(true);
     try {
-      const updated = await client.memoryUpdate(selected.id, {
+      const updated = await client.jmeUpdate(selected.id, {
         content: editContent,
         summary: editSummary,
         importance: editImportance,
       });
-      setSelected(updated.item);
+      setSelected(updated.data);
       notify("ok", "记忆已更新");
       refresh();
     } catch (error) {
@@ -91,7 +100,7 @@ export default function MemoryPage() {
     }
     setSaving(true);
     try {
-      await client.memoryCreate({
+      await client.jmeCreate({
         memory_type: newType,
         content: newContent.trim(),
         summary: newSummary.trim() || undefined,
@@ -111,10 +120,10 @@ export default function MemoryPage() {
 
   const deleteMemory = useCallback(async () => {
     if (!selected) return;
-    if (!window.confirm("删除需要 JME 侧的遗忘审批凭据；未提供时会被 JME 拒绝。继续尝试？")) return;
+    if (!window.confirm("确定软删除（遗忘）这条记忆吗？")) return;
     try {
-      await client.memoryDelete(selected.id);
-      notify("ok", "记忆已删除");
+      await client.jmeDelete(selected.id, { reason: "desktop_console" });
+      notify("ok", "记忆已标记遗忘");
       setSelected(null);
       refresh();
     } catch (error) {
@@ -122,41 +131,103 @@ export default function MemoryPage() {
     }
   }, [client, notify, refresh, selected]);
 
-  const saveConnection = useCallback(async () => {
+  const previewLegacyImport = useCallback(async () => {
+    if (!importPath.trim()) {
+      notify("error", "请填写旧 jme.db 文件路径");
+      return;
+    }
+    setImporting(true);
     try {
-      await client.updateSettings({
-        jme_base_url: jmeUrl.trim(),
-        ...(jmeToken.trim() ? { jme_token: jmeToken.trim() } : {}),
-      });
-      notify("ok", "JME 连接配置已保存");
-      setShowConnect(false);
-      setJmeToken("");
+      const report = await client.jmeImport({ source_path: importPath.trim(), dry_run: true });
+      setImportPreview(report);
+    } catch (error) {
+      setImportPreview(null);
+      notify("error", (error as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  }, [client, importPath, notify]);
+
+  const runLegacyImport = useCallback(async () => {
+    if (!importPath.trim()) {
+      notify("error", "请填写旧 jme.db 文件路径");
+      return;
+    }
+    setImporting(true);
+    try {
+      const report = await client.jmeImport({ source_path: importPath.trim(), dry_run: false });
+      notify(
+        "ok",
+        `导入完成：新增 ${report.inserted} 条，更新 ${report.updated} 条，未变 ${report.unchanged} 条`,
+      );
+      setShowImport(false);
+      setImportPreview(null);
       refresh();
     } catch (error) {
       notify("error", (error as Error).message);
+    } finally {
+      setImporting(false);
     }
-  }, [client, jmeToken, jmeUrl, notify, refresh]);
+  }, [client, importPath, notify, refresh]);
 
-  const openConnect = useCallback(async () => {
+  const loadExternalSettings = useCallback(async () => {
+    setExtLoading(true);
     try {
       const settings = await client.settings();
-      setJmeUrl(settings.jme_base_url);
-      setShowConnect(true);
+      setExtUrl(settings.jme_base_url);
+    } catch (error) {
+      notify("error", (error as Error).message);
+    } finally {
+      setExtLoading(false);
+    }
+  }, [client, notify]);
+
+  const toggleExternal = useCallback(() => {
+    setShowExternal((prev) => {
+      const next = !prev;
+      if (next && !extUrl) {
+        void loadExternalSettings();
+      }
+      return next;
+    });
+  }, [extUrl, loadExternalSettings]);
+
+  const testExternal = useCallback(async () => {
+    setExtLoading(true);
+    try {
+      const res = await client.memoryStatus();
+      setExtStatus(res);
+    } catch (error) {
+      notify("error", (error as Error).message);
+    } finally {
+      setExtLoading(false);
+    }
+  }, [client, notify]);
+
+  const saveExternal = useCallback(async () => {
+    try {
+      await client.updateSettings({
+        jme_base_url: extUrl.trim(),
+        ...(extToken.trim() ? { jme_token: extToken.trim() } : {}),
+      });
+      notify("ok", "外部 JME 代理配置已保存");
+      setExtToken("");
+      void testExternal();
     } catch (error) {
       notify("error", (error as Error).message);
     }
-  }, [client, notify]);
+  }, [client, extToken, extUrl, notify, testExternal]);
 
   const statusBadge = useMemo(() => {
     if (status.loading && !status.data) return <Spinner />;
     if (!status.data) return <Badge kind="neutral">未知</Badge>;
     return status.data.connected ? (
       <Badge kind="ok" dot>
-        已连接 JME
+        内置 JME 已就绪
       </Badge>
     ) : (
       <Badge kind="warn" dot>
-        JME 不可达
+        内置 JME 未就绪
       </Badge>
     );
   }, [status.data, status.loading]);
@@ -164,13 +235,19 @@ export default function MemoryPage() {
   return (
     <div className="stack">
       <Card
-        title="JME 连接状态"
-        hint="本地或未来的 Linux 远程 JME"
+        title="桌面内置 JME"
+        hint="默认使用本地 embedded.db，无需外部服务"
         actions={
           <>
             {statusBadge}
-            <button className="btn btn-sm" onClick={openConnect}>
-              连接设置
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setImportPreview(null);
+                setShowImport(true);
+              }}
+            >
+              从旧 jme.db 只读导入
             </button>
             <button className="btn btn-sm" onClick={refresh}>
               刷新
@@ -180,23 +257,25 @@ export default function MemoryPage() {
       >
         <div className="grid grid-3">
           <div>
-            <div className="stat-label">目标地址</div>
-            <div className="mono">{status.data?.target_url ?? "—"}</div>
+            <div className="stat-label">记忆总量（活跃）</div>
+            <div className="mono">
+              {formatNumber(status.data?.memory_count ?? 0)}（{formatNumber(status.data?.active_count ?? 0)}）
+            </div>
           </div>
           <div>
-            <div className="stat-label">记忆总量</div>
-            <div className="mono">{formatNumber(status.data?.stats?.total_memories ?? 0)}</div>
+            <div className="stat-label">存储引擎</div>
+            <div className="mono">
+              embedded v{status.data?.schema_version ?? "—"} · FTS: {status.data?.fts ?? "—"}
+            </div>
           </div>
           <div>
-            <div className="stat-label">上游版本</div>
-            <div className="mono">{String(status.data?.upstream?.version ?? "—")}</div>
+            <div className="stat-label">数据库路径</div>
+            <div className="mono" style={{ fontSize: 11.5, wordBreak: "break-all" }}>
+              {status.data?.db_path ?? "—"}
+            </div>
           </div>
         </div>
-        {status.data && !status.data.connected && (
-          <Banner kind="warn">
-            JME 当前不可达：{status.data.reason ?? "连接失败"}。控制台仍可安全浏览其他模块，写入操作会返回明确错误。
-          </Banner>
-        )}
+        {status.error && <Banner kind="error">{status.error}</Banner>}
       </Card>
 
       <div className="split">
@@ -223,7 +302,13 @@ export default function MemoryPage() {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <select value={typeFilter} onChange={(event) => { setOffset(0); setTypeFilter(event.target.value); }}>
+            <select
+              value={typeFilter}
+              onChange={(event) => {
+                setOffset(0);
+                setTypeFilter(event.target.value);
+              }}
+            >
               <option value="">全部类型</option>
               {MEMORY_TYPES.map((type) => (
                 <option key={type} value={type}>
@@ -238,9 +323,7 @@ export default function MemoryPage() {
           ) : list.error ? (
             <Banner kind="error">{list.error}</Banner>
           ) : items.length === 0 ? (
-            <Empty>
-              {connected ? "没有匹配的记忆" : "JME 不可达，无法列出记忆"}
-            </Empty>
+            <Empty>{connected ? "没有匹配的记忆，点击右上角「新增」或导入旧库" : "内置 JME 暂不可用"}</Empty>
           ) : (
             <div className="stack" style={{ gap: 4 }}>
               {items.map((item) => (
@@ -354,12 +437,61 @@ export default function MemoryPage() {
                 </Field>
               </div>
               <span className="help">
-                编辑走 JME 的 PATCH /api/v1/memories/{"{id}"}；若上游关闭了直接写入（JME_DIRECT_WRITE_ENABLED=0），会返回 403 并原样展示。
+                直接写入桌面内置 JME（embedded.db），并同步生成供手机端拉取的增量序号。
               </span>
             </div>
           )}
         </Card>
       </div>
+
+      <Card
+        title="高级：外部 JME 代理（可选）"
+        hint="仅在需要连接远端 Linux JME 时展开；默认关闭，不会主动访问外部端口"
+        actions={
+          <button className="btn btn-sm" onClick={toggleExternal}>
+            {showExternal ? "收起" : "展开"}
+          </button>
+        }
+      >
+        {showExternal && (
+          <div className="stack">
+            <div className="grid" style={{ gridTemplateColumns: "2fr 1fr" }}>
+              <Field label="外部 JME 基地址" htmlFor="ext-jme-url" hint="例如 http://192.168.1.10:8777">
+                <input
+                  id="ext-jme-url"
+                  type="url"
+                  value={extUrl}
+                  onChange={(event) => setExtUrl(event.target.value)}
+                />
+              </Field>
+              <Field label="外部 JME 访问令牌（留空不改）" htmlFor="ext-jme-token">
+                <input
+                  id="ext-jme-token"
+                  type="password"
+                  value={extToken}
+                  onChange={(event) => setExtToken(event.target.value)}
+                  placeholder="粘贴 JME_API_TOKEN"
+                />
+              </Field>
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn btn-sm" disabled={extLoading} onClick={testExternal}>
+                {extLoading ? "探测中…" : "测试外部连接"}
+              </button>
+              <button className="btn btn-sm btn-primary" disabled={extLoading} onClick={saveExternal}>
+                保存外部配置
+              </button>
+            </div>
+            {extStatus && (
+              <Banner kind={extStatus.connected ? "info" : "warn"}>
+                {extStatus.connected
+                  ? `外部 JME 已连接（${extStatus.target_url}，记忆 ${extStatus.stats?.total_memories ?? 0} 条）`
+                  : `外部 JME 不可达（${extStatus.target_url}）：${extStatus.reason ?? "连接失败"}`}
+              </Banner>
+            )}
+          </div>
+        )}
+      </Card>
 
       {creating && (
         <Modal
@@ -418,37 +550,50 @@ export default function MemoryPage() {
         </Modal>
       )}
 
-      {showConnect && (
+      {showImport && (
         <Modal
-          title="JME 连接设置"
-          onClose={() => setShowConnect(false)}
+          title="从旧 jme.db 只读导入"
+          onClose={() => setShowImport(false)}
           footer={
             <>
-              <button className="btn" onClick={() => setShowConnect(false)}>
+              <button className="btn" onClick={() => setShowImport(false)}>
                 取消
               </button>
-              <button className="btn btn-primary" onClick={saveConnection}>
-                保存
+              <button className="btn" disabled={importing} onClick={previewLegacyImport}>
+                {importing ? "扫描中…" : "只读预览"}
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={importing || !importPreview}
+                onClick={runLegacyImport}
+              >
+                {importing ? "导入中…" : "确认导入"}
               </button>
             </>
           }
         >
-          <Field label="JME 基地址" htmlFor="jme-url" hint="本地默认 http://127.0.0.1:8000">
-            <input id="jme-url" type="url" value={jmeUrl} onChange={(event) => setJmeUrl(event.target.value)} />
-          </Field>
           <Field
-            label="JME 访问令牌（留空表示不修改）"
-            htmlFor="jme-token"
-            hint="以 Fernet 对称加密写入 ~/.jarvis-desktop/config.json，接口仅返回脱敏尾号"
+            label="旧 jme.db 文件路径"
+            htmlFor="import-path"
+            hint="只读打开源库（mode=ro），绝不修改原文件；导入为幂等操作"
           >
             <input
-              id="jme-token"
-              type="password"
-              value={jmeToken}
-              onChange={(event) => setJmeToken(event.target.value)}
-              placeholder="粘贴 JME_API_TOKEN"
+              id="import-path"
+              type="text"
+              value={importPath}
+              onChange={(event) => {
+                setImportPath(event.target.value);
+                setImportPreview(null);
+              }}
+              placeholder="/path/to/jme.db"
             />
           </Field>
+          {importPreview && (
+            <Banner kind="info">
+              扫描 {importPreview.scanned} 条：预计新增 {importPreview.inserted} 条、更新{" "}
+              {importPreview.updated} 条、未变 {importPreview.unchanged} 条、跳过 {importPreview.skipped} 条。
+            </Banner>
+          )}
         </Modal>
       )}
     </div>

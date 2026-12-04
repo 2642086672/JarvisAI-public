@@ -281,3 +281,207 @@ def test_generic_cli_start_keeps_selected_binary(monkeypatch, tmp_path, agent_cl
         assert captured["kwargs"]["env"]["PYTHONIOENCODING"] == "utf-8"
     finally:
         os.environ.pop("JARVIS_DESKTOP_GENERIC_ALLOWLIST", None)
+
+
+def test_device_sync_bidirectional_merge_and_console_redaction(
+    registry: ModelRegistry,
+) -> None:
+    # 桌面端先创建一个 Provider（带 Key）和 Model
+    registry.create_provider(
+        {
+            "id": "desktop-prov",
+            "name": "Desktop OpenAI",
+            "api_type": "openai",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": PLAINTEXT_KEY,
+        }
+    )
+    registry.create_model(
+        {
+            "id": "desktop-m1",
+            "provider_id": "desktop-prov",
+            "model_id": "gpt-4o",
+            "display_name": "GPT-4o",
+        }
+    )
+
+    # 手机端上报自己新建的 Provider（带 Key）与 Model
+    mobile_key = "sk-demo-mobile-secret-7788"
+    sync_res = registry.device_sync(
+        {
+            "providers": [
+                {
+                    "id": "mobile-prov",
+                    "name": "Mobile DeepSeek",
+                    "api_type": "openai",
+                    "base_url": "https://api.deepseek.com/v1",
+                    "enabled": True,
+                    "updated_at": "2026-12-04T10:00:00Z",
+                    "api_key": mobile_key,
+                }
+            ],
+            "models": [
+                {
+                    "id": "mobile-m1",
+                    "provider_id": "mobile-prov",
+                    "model_id": "deepseek-chat",
+                    "display_name": "DeepSeek Chat",
+                    "enabled": True,
+                    "updated_at": "2026-12-04T10:00:00Z",
+                }
+            ],
+        }
+    )
+
+    out_providers = {p["id"]: p for p in sync_res["providers"]}
+    out_models = {m["id"]: m for m in sync_res["models"]}
+    assert out_providers["mobile-prov"]["source"] == "mobile"
+    assert out_providers["desktop-prov"]["api_key"] == PLAINTEXT_KEY
+    assert out_models["desktop-m1"]["model_id"] == "gpt-4o"
+    assert out_models["mobile-m1"]["source"] == "mobile"
+    assert registry.resolve_api_key("mobile-prov") == mobile_key
+
+    # 控制台读取接口 list_all() 绝不泄露任何明文 Key
+    console_payload = json.dumps(registry.list_all(), ensure_ascii=False)
+    assert PLAINTEXT_KEY not in console_payload
+    assert mobile_key not in console_payload
+
+
+def test_device_sync_lww_and_soft_delete(registry: ModelRegistry) -> None:
+    registry.create_provider(
+        {
+            "id": "shared-prov",
+            "name": "Desktop Name",
+            "api_type": "openai",
+            "base_url": "https://shared.test/v1",
+        }
+    )
+    registry.create_model(
+        {
+            "id": "shared-m1",
+            "provider_id": "shared-prov",
+            "model_id": "m-old",
+            "display_name": "Old Model",
+        }
+    )
+
+    # 手机端较旧的时间戳不应覆盖桌面端
+    res1 = registry.device_sync(
+        {
+            "providers": [
+                {
+                    "id": "shared-prov",
+                    "name": "Stale Mobile Name",
+                    "api_type": "openai",
+                    "base_url": "https://shared.test/v1",
+                    "updated_at": "2020-01-01T00:00:00Z",
+                }
+            ],
+            "models": [
+                {
+                    "id": "shared-m1",
+                    "provider_id": "shared-prov",
+                    "model_id": "m-stale",
+                    "display_name": "Stale",
+                    "updated_at": "2020-01-01T00:00:00Z",
+                }
+            ],
+        }
+    )
+    assert {p["id"]: p for p in res1["providers"]}["shared-prov"]["name"] == "Desktop Name"
+    assert {m["id"]: m for m in res1["models"]}["shared-m1"]["model_id"] == "m-old"
+
+    # 手机端较新的软删除应同步到桌面端
+    registry.device_sync(
+        {
+            "models": [
+                {
+                    "id": "shared-m1",
+                    "provider_id": "shared-prov",
+                    "deleted_at": "2099-01-01T00:00:00Z",
+                    "updated_at": "2099-01-01T00:00:00Z",
+                }
+            ]
+        }
+    )
+    assert registry.list_all()["model_count"] == 0
+
+    # 桌面端删除 Provider 后，sync 响应包含 deleted_at 通知手机删除
+    registry.delete_provider("shared-prov")
+    res2 = registry.device_sync({"providers": [], "models": []})
+    shared_out = {p["id"]: p for p in res2["providers"]}["shared-prov"]
+    assert shared_out["deleted_at"] is not None
+    assert "api_key" not in shared_out
+
+
+def test_http_device_sync_auth_and_audit_redaction(store, home: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.container import DesktopApp
+    from app.main import create_app
+
+    desktop = DesktopApp(store)
+    app = create_app(store, desktop=desktop)
+    console_headers = {"Authorization": f"Bearer {store.config.api_token}"}
+
+    with TestClient(app) as client:
+        watch = client.post(
+            "/api/v1/discovery/announce",
+            json={"phone_id": "phone-test-1", "device_name": "Test iPhone", "os": "ios"},
+        ).json()["watch_token"]
+        pair = client.post(
+            "/api/v1/discovery/pair",
+            headers=console_headers,
+            json={"phone_id": "phone-test-1"},
+        ).json()
+        approved = client.post(
+            "/api/v1/pairing/respond",
+            json={
+                "watch_token": watch,
+                "pair_id": pair["pair_id"],
+                "code": pair["code"],
+                "decision": "approve",
+                "phone_id": "phone-test-1",
+                "os": "ios",
+            },
+        ).json()
+        device_headers = {"Authorization": f"Bearer {approved['token']}"}
+
+        assert client.post("/api/v1/models/device-sync", json={}).status_code == 401
+
+        sync_resp = client.post(
+            "/api/v1/models/device-sync",
+            headers=device_headers,
+            json={
+                "providers": [
+                    {
+                        "id": "phone-gemini",
+                        "name": "Phone Gemini",
+                        "api_type": "gemini",
+                        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                        "api_key": PLAINTEXT_KEY,
+                        "updated_at": "2026-12-04T12:00:00Z",
+                    }
+                ],
+                "models": [
+                    {
+                        "id": "phone-gemini-flash",
+                        "provider_id": "phone-gemini",
+                        "model_id": "gemini-2.5-flash",
+                        "display_name": "Gemini Flash",
+                        "updated_at": "2026-12-04T12:00:00Z",
+                    }
+                ],
+            },
+        )
+        assert sync_resp.status_code == 200
+        body = sync_resp.json()
+        assert body["version"] >= 2
+
+        console_resp = client.get("/api/v1/models", headers=console_headers)
+        assert console_resp.status_code == 200
+        assert PLAINTEXT_KEY not in console_resp.text
+
+    audit_path = home / "audit.log"
+    if audit_path.exists():
+        assert PLAINTEXT_KEY not in audit_path.read_text(encoding="utf-8")

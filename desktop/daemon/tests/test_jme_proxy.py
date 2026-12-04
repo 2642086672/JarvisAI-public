@@ -154,3 +154,40 @@ def test_invalid_jme_url_is_rejected_before_network(store) -> None:
     assert listing["connected"] is False
     assert listing["items"] == []
     assert "http" in listing["reason"]
+
+
+@pytest.mark.parametrize(
+    ("url", "expected_trust_env"),
+    [
+        ("http://127.0.0.1:8000", False),
+        ("http://localhost:8000", False),
+        ("http://[::1]:8000", False),
+        ("http://0.0.0.0:8000", False),
+        ("http://jme.example.com:8000", True),
+    ],
+)
+def test_local_urls_bypass_system_proxy(store, monkeypatch, url: str, expected_trust_env: bool) -> None:
+    import httpx
+    from app.services.jme_proxy import JmeProxy
+
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:7897")
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:7897")
+
+    captured_trust_env: list[bool] = []
+    real_client = httpx.Client
+
+    def spy_client(*args, **kwargs):
+        captured_trust_env.append(kwargs.get("trust_env", True))
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", spy_client)
+
+    store.update({"jme_base_url": url})
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json={"status": "ok"}))
+    proxy = JmeProxy(store, transport=transport)
+
+    assert proxy.ping() is True
+    with proxy._client() as _:
+        pass
+
+    assert captured_trust_env == [expected_trust_env, expected_trust_env]

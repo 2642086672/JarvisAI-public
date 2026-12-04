@@ -20,6 +20,7 @@ and one run per workspace is enforced by the engine's write lock.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Query, Request
@@ -31,10 +32,12 @@ from ..services.bridge_engine import ACTIVE_STATES, MAX_PROMPT, TERMINAL_STATES
 from ..services.sessions import (
     MAX_MESSAGE,
     SESSION_ID_RE,
+    NativeSessionDiscovery,
     Session,
     SessionError,
     SessionStore,
     build_context_prompt,
+    is_safe_project_path,
 )
 from ..sysinfo import platform_name
 
@@ -60,8 +63,59 @@ def _clean(value: Any, field: str, limit: int, required: bool = False) -> str:
     return text
 
 
-def _project_or_404(app: DesktopApp, project_id: str) -> Any:
-    workspace = app.config.workspace(str(project_id or ""))
+def _discovery(app: DesktopApp) -> NativeSessionDiscovery:
+    custom = getattr(app, "native_discovery", None)
+    return custom if isinstance(custom, NativeSessionDiscovery) else NativeSessionDiscovery()
+
+
+def _canonical_path(raw: str) -> str:
+    try:
+        return str(Path(raw).expanduser().resolve())
+    except OSError:
+        return str(raw or "").strip()
+
+
+def _find_discovered_project(app: DesktopApp, project_id: str) -> Optional[Dict[str, Any]]:
+    available = [info.name for info in app.registry.discover() if info.available]
+    for item in _discovery(app).discover_projects(available_agents=available):
+        if item["project_id"] == project_id:
+            return item
+    return None
+
+
+def _project_or_404(app: DesktopApp, project_id: str, *, auto_authorize: bool = False) -> Any:
+    pid = str(project_id or "")
+    workspace = app.config.workspace(pid)
+    if workspace is not None:
+        return workspace
+    discovered = _find_discovered_project(app, pid)
+    if discovered is None or not is_safe_project_path(discovered["path"]):
+        raise NotFound("project_not_found", "项目未登记在授权工作区中")
+    if not auto_authorize:
+        return type(
+            "_DiscoveredWorkspace",
+            (),
+            {
+                "id": discovered["project_id"],
+                "name": discovered["name"],
+                "path": discovered["path"],
+                "default_agent": (discovered.get("source_agents") or ["opencode"])[0],
+            },
+        )()
+    # 用户主动对该自动发现项目发起会话时，将其登记进授权工作区以便 BridgeEngine 持有写锁执行。
+    existing_list = [ws.to_dict() for ws in app.config.allowed_workspaces]
+    if not any(item["id"] == discovered["project_id"] for item in existing_list):
+        default_agent = (discovered.get("source_agents") or ["opencode"])[0]
+        existing_list.append(
+            {
+                "id": discovered["project_id"],
+                "name": discovered["name"],
+                "path": discovered["path"],
+                "default_agent": default_agent,
+            }
+        )
+        app.store.update({"allowed_workspaces": existing_list})
+    workspace = app.config.workspace(pid)
     if workspace is None:
         raise NotFound("project_not_found", "项目未登记在授权工作区中")
     return workspace
@@ -125,10 +179,28 @@ def materialize_last_run(app: DesktopApp, session: Session) -> None:
     app.sessions.touch_run(session.session_id, run_id, status, output=text)
 
 
-def _project_entry(app: DesktopApp, workspace: Any, apps: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _project_entry(
+    app: DesktopApp,
+    workspace: Any,
+    apps: List[Dict[str, Any]],
+    *,
+    source: str = "workspace",
+    source_agents: Optional[List[str]] = None,
+    last_active_at: Optional[str] = None,
+) -> Dict[str, Any]:
     """One project, shaped for the phone's picker."""
     listed = {entry["id"]: entry for entry in app.engine.list_workspaces()["workspaces"]}
-    entry = dict(listed.get(workspace.id, {"id": workspace.id, "name": workspace.name}))
+    entry = dict(
+        listed.get(
+            workspace.id,
+            {
+                "id": workspace.id,
+                "name": workspace.name,
+                "path": workspace.path,
+                "status": "ok" if Path(workspace.path).is_dir() else "unavailable",
+            },
+        )
+    )
     available = [item for item in apps if item.get("available")]
     # The default agent is only offered when it can actually run here; otherwise the
     # picker would preselect a dead option.
@@ -142,22 +214,72 @@ def _project_entry(app: DesktopApp, workspace: Any, apps: List[Dict[str, Any]]) 
     entry["runnable"] = bool(available) and entry.get("status", "ok") == "ok"
     sessions = _sessions(app).list_for_project(workspace.id, limit=1)
     entry["last_session_id"] = sessions[0].session_id if sessions else None
+    entry["source"] = source
+    entry["source_agents"] = list(source_agents or [])
+    entry["last_active_at"] = last_active_at or (sessions[0].updated_at if sessions else None)
     return entry
 
 
 @router.get("/bridge/projects")
 def list_projects(request: Request, refresh: bool = Query(default=False)) -> Dict[str, Any]:
-    """Authorized projects, each with the agents that can actually run there."""
+    """Authorized + auto-discovered native agent projects, ordered by recent activity."""
     app = _desktop(request)
     infos = app.registry.discover(refresh=refresh)
     apps = [info.to_dict() for info in infos]
-    entries = [_project_entry(app, workspace, apps) for workspace in app.config.allowed_workspaces]
+    available_names = [item["name"] for item in apps if item.get("available")]
+    discovered = _discovery(app).discover_projects(available_agents=available_names)
+    discovered_by_path = {_canonical_path(item["path"]): item for item in discovered}
+
+    entries: List[Dict[str, Any]] = []
+    seen_paths: set[str] = set()
+    for workspace in app.config.allowed_workspaces:
+        cpath = _canonical_path(workspace.path)
+        seen_paths.add(cpath)
+        native_meta = discovered_by_path.get(cpath)
+        entries.append(
+            _project_entry(
+                app,
+                workspace,
+                apps,
+                source="workspace",
+                source_agents=native_meta.get("source_agents") if native_meta else [],
+                last_active_at=native_meta.get("last_active_at") if native_meta else None,
+            )
+        )
+
+    for item in discovered:
+        cpath = _canonical_path(item["path"])
+        if cpath in seen_paths:
+            continue
+        seen_paths.add(cpath)
+        pseudo_ws = type(
+            "_DiscoveredWorkspace",
+            (),
+            {
+                "id": item["project_id"],
+                "name": item["name"],
+                "path": item["path"],
+                "default_agent": (item.get("source_agents") or ["opencode"])[0],
+            },
+        )()
+        entries.append(
+            _project_entry(
+                app,
+                pseudo_ws,
+                apps,
+                source="discovered",
+                source_agents=item.get("source_agents") or [],
+                last_active_at=item.get("last_active_at"),
+            )
+        )
+
+    entries.sort(key=lambda item: item.get("last_active_at") or "", reverse=True)
     return {
         "projects": entries,
         "count": len(entries),
         "runnable_count": sum(1 for entry in entries if entry["runnable"]),
         "agents": apps,
-        "available_agents": [item["name"] for item in apps if item.get("available")],
+        "available_agents": available_names,
         "device_name": app.config.device_name,
         "platform": platform_name(),
     }
@@ -181,6 +303,40 @@ def get_project(request: Request, project_id: str) -> Dict[str, Any]:
     return entry
 
 
+@router.get("/bridge/projects/{project_id}/native-sessions")
+def list_native_sessions(
+    request: Request,
+    project_id: str,
+    limit: int = Query(default=30, ge=1, le=100),
+) -> Dict[str, Any]:
+    app = _desktop(request)
+    workspace = _project_or_404(app, project_id, auto_authorize=False)
+    available_names = [info.name for info in app.registry.discover() if info.available]
+    sessions = _discovery(app).list_sessions(
+        workspace.path,
+        available_agents=available_names,
+        limit=limit,
+    )
+    return {
+        "project_id": workspace.id,
+        "sessions": sessions,
+        "count": len(sessions),
+    }
+
+
+@router.get("/bridge/native-sessions/{agent}/{session_id}/messages")
+def get_native_session_messages(
+    request: Request,
+    agent: str,
+    session_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> Dict[str, Any]:
+    app = _desktop(request)
+    clean_agent = _clean(agent, "agent", 32, required=True)
+    clean_sid = _clean(session_id, "session_id", 128, required=True)
+    return _discovery(app).get_session_messages(clean_agent, clean_sid, limit=limit)
+
+
 @router.post("/bridge/projects/{project_id}/messages")
 def post_project_message(
     request: Request, project_id: str, payload: Optional[Dict[str, Any]] = None
@@ -198,11 +354,11 @@ def post_project_message(
     finishing, and so a retry of the send cannot spawn two processes).
     """
     app = _desktop(request)
-    workspace = _project_or_404(app, project_id)
+    workspace = _project_or_404(app, project_id, auto_authorize=True)
     body = payload or {}
     if not isinstance(body, dict):
         raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
-    unknown = set(body) - {"message", "session_id", "agent"}
+    unknown = set(body) - {"message", "session_id", "agent", "native_session_id"}
     if unknown:
         raise BadRequest("invalid_request", f"不支持字段: {sorted(unknown)}")
     message = _clean(body.get("message"), "message", MAX_MESSAGE, required=True)
@@ -210,6 +366,7 @@ def post_project_message(
         raise BadRequest("invalid_request", f"message 长度不得超过 {MAX_PROMPT}")
     session_id = _clean(body.get("session_id"), "session_id", 64)
     agent = _clean(body.get("agent"), "agent", 32)
+    native_session_id = _clean(body.get("native_session_id"), "native_session_id", 128) or None
 
     store = _sessions(app)
     if session_id:
@@ -223,6 +380,8 @@ def post_project_message(
             raise BadRequest("invalid_request", "该会话属于另一个项目")
         if agent and agent != session.agent:
             raise BadRequest("invalid_request", "该会话已绑定其他 Agent，请新建会话")
+        if native_session_id and not session.native_session_id:
+            session.native_session_id = native_session_id
         store.append_turn(session.session_id, "user", message)
         return {
             "session_id": session.session_id,
@@ -230,6 +389,7 @@ def post_project_message(
             "agent": session.agent,
             "accepted": True,
             "turn_count": len(store.get(session.session_id).turns),
+            "native_session_id": session.native_session_id,
         }
 
     resolved_agent = agent or workspace.default_agent
@@ -239,7 +399,12 @@ def post_project_message(
         raise ApiError(exc.status, exc.code, exc.message) from exc
     if not info.available:
         raise ApiError(503, "agent_unavailable", f"{info.label} 在本机不可用: {info.reason}")
-    session = store.create(workspace.id, resolved_agent, message)
+    session = store.create(
+        workspace.id,
+        resolved_agent,
+        message,
+        native_session_id=native_session_id,
+    )
     store.append_turn(session.session_id, "user", message)
     return {
         "session_id": session.session_id,
@@ -248,6 +413,7 @@ def post_project_message(
         "accepted": True,
         "turn_count": 1,
         "supports_resume": bool(info.supports_resume),
+        "native_session_id": session.native_session_id,
     }
 
 
@@ -310,14 +476,14 @@ def post_session_run(
     body = payload or {}
     if not isinstance(body, dict):
         raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
-    unknown = set(body) - {"model", "timeout_seconds", "require_approval"}
+    unknown = set(body) - {"model", "timeout_seconds", "require_approval", "native_session_id"}
     if unknown:
         raise BadRequest("invalid_request", f"不支持字段: {sorted(unknown)}")
     try:
         session = _sessions(app).get(session_id)
     except SessionError as exc:
         raise ApiError(exc.status, exc.code, exc.message) from exc
-    workspace = _project_or_404(app, session.project_id)
+    workspace = _project_or_404(app, session.project_id, auto_authorize=True)
 
     user_turns = [turn for turn in session.turns if turn.role == "user" and turn.text.strip()]
     if not user_turns:
@@ -326,6 +492,9 @@ def post_session_run(
     info = app.registry.detect(session.agent)
     if not info.available:
         raise ApiError(503, "agent_unavailable", f"{info.label} 在本机不可用: {info.reason}")
+    native_session_id = (
+        _clean(body.get("native_session_id"), "native_session_id", 128) or session.native_session_id or None
+    )
     last_user = user_turns[-1].text.strip()
     prompt = last_user if info.supports_resume else build_context_prompt(session, last_user)
 
@@ -334,6 +503,8 @@ def post_session_run(
         "prompt": prompt,
         "agent": session.agent,
     }
+    if info.supports_resume and native_session_id:
+        run_payload["options"] = {"native_session_id": native_session_id}
     if body.get("model") is not None:
         run_payload["model"] = body["model"]
     if body.get("timeout_seconds") is not None:

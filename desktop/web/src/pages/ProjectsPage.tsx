@@ -291,6 +291,9 @@ export default function ProjectsPage() {
                     : ""}
                 </div>
                 <div className="faint" style={{ fontSize: 12 }}>
+                  {item.source === "discovered" && item.source_agents?.length
+                    ? `来源：${item.source_agents.join(" / ")} · `
+                    : ""}
                   {item.available_agents.length
                     ? `Agent：${item.available_agents.join(" / ")}`
                     : "本机未安装可用的 Agent CLI"}

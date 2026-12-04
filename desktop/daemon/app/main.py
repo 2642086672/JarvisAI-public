@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 from pathlib import Path
 from typing import Any, Optional
 
@@ -44,12 +45,18 @@ class UTF8JSONResponse(JSONResponse):
 
 
 def web_dist_dir() -> Path:
-    """``web/dist`` next to the daemon package.
+    """``web/dist`` next to the daemon package, or inside a PyInstaller bundle.
 
-    Works in both layouts: the standalone repo has ``daemon/app`` and ``web`` as
-    siblings of the repo root, and the monorepo has ``desktop/daemon/app`` and
-    ``desktop/web``. Both resolve to ``<layout root>/web/dist``.
+    Works in all three layouts: the PyInstaller onefile bundle extracts
+    ``web/dist`` under ``sys._MEIPASS``; the standalone repo has ``daemon/app``
+    and ``web`` as siblings of the repo root; and the monorepo has
+    ``desktop/daemon/app`` and ``desktop/web``.
     """
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled = Path(meipass) / "web" / "dist"
+        if (bundled / "index.html").is_file():
+            return bundled
     return Path(__file__).resolve().parents[2] / "web" / "dist"
 
 

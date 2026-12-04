@@ -622,3 +622,116 @@ def test_unknown_token_is_still_401_everywhere(bridge: TestClient) -> None:
     assert bridge.post(
         "/api/v1/jme/import", headers=garbage, json={"source_path": "/tmp/x"}
     ).status_code == 401
+
+
+# ------------------------------------------------------- native session discovery & resume
+def test_native_discovery_filters_dangerous_paths_and_reads_opencode_and_claude_readonly(
+    bridge: TestClient, tmp_path: Path
+) -> None:
+    import json
+    import sqlite3
+    from app.services.sessions import NativeSessionDiscovery, is_safe_project_path
+
+    assert is_safe_project_path("/") is False
+    assert is_safe_project_path("/System") is False
+    assert is_safe_project_path(str(Path.home() / ".ssh")) is False
+    assert is_safe_project_path(r"C:\Windows") is False
+
+    proj_dir = tmp_path / "my_oc_proj"
+    proj_dir.mkdir()
+    db_path = tmp_path / "opencode.db"
+    con = sqlite3.connect(db_path)
+    con.execute("CREATE TABLE project (id TEXT PRIMARY KEY, worktree TEXT NOT NULL, name TEXT, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL)")
+    con.execute("CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, directory TEXT NOT NULL, title TEXT, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, time_archived INTEGER)")
+    con.execute("CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, seq INTEGER NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)")
+    con.execute("CREATE TABLE session_part (message_id TEXT NOT NULL, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, type TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)")
+    con.execute("INSERT INTO project VALUES ('p1', ?, 'MyOC', 1000, 2000)", (str(proj_dir),))
+    con.execute("INSERT INTO project VALUES ('p_bad', '/System', 'Sys', 1000, 3000)")
+    con.execute("INSERT INTO session_v2 VALUES ('ses_1', 'p1', ?, '重构登录', 1000, 2500, NULL)", (str(proj_dir),))
+    con.execute("INSERT INTO session_message VALUES ('m1', 'ses_1', 'user', 1, 1100, 1100, ?)", (json.dumps({"text": "你好"}),))
+    con.execute("INSERT INTO session_message VALUES ('m2', 'ses_1', 'assistant', 2, 1200, 1200, ?)", (json.dumps({}),))
+    con.execute("INSERT INTO session_part VALUES ('m2', 'ses_1', 1, 'text', 1200, 1200, ?)", (json.dumps({"text": "收到，我来帮你"}),))
+    con.commit()
+    con.close()
+
+    claude_dir = tmp_path / "claude_projects" / "projA"
+    claude_dir.mkdir(parents=True)
+    claude_proj_path = tmp_path / "my_claude_proj"
+    claude_proj_path.mkdir()
+    (claude_dir / "c_ses_1.jsonl").write_text(
+        "\n".join([
+            json.dumps({"type": "user", "cwd": str(claude_proj_path), "sessionId": "c_ses_1", "timestamp": "2026-12-01T00:00:00Z", "message": {"role": "user", "content": "修个 bug"}}),
+            json.dumps({"type": "assistant", "cwd": str(claude_proj_path), "sessionId": "c_ses_1", "timestamp": "2026-12-01T00:01:00Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "已定位"}]}}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+    # 注册临时发现器并模拟 opencode 与 claude_code 可用
+    from app.adapters.base import AdapterInfo
+    desktop = bridge.app.state.desktop
+    desktop.native_discovery = NativeSessionDiscovery(
+        opencode_db=db_path,
+        claude_projects_dir=tmp_path / "claude_projects",
+        codex_sessions_dir=tmp_path / "missing_codex",
+    )
+    orig_discover = desktop.registry.discover
+    desktop.registry.discover = lambda refresh=False: [
+        AdapterInfo("opencode", "OpenCode", True, "/usr/bin/opencode", "1.0", "ready", None, ("opencode",), "", True),
+        AdapterInfo("claude_code", "Claude Code", True, "/usr/bin/claude", "1.0", "ready", None, ("claude",), "", True),
+    ]
+    try:
+        listed = bridge.get("/api/v1/bridge/projects", headers=headers(bridge))
+        assert listed.status_code == 200
+        projects = listed.json()["projects"]
+        paths = [p["path"] for p in projects]
+        assert str(proj_dir.resolve()) in paths
+        assert str(claude_proj_path.resolve()) in paths
+        assert "/System" not in paths
+
+        oc_proj = next(p for p in projects if p["path"] == str(proj_dir.resolve()))
+        assert oc_proj["source"] == "discovered"
+        assert "opencode" in oc_proj["source_agents"]
+
+        sess_res = bridge.get(
+            f"/api/v1/bridge/projects/{oc_proj['project_id']}/native-sessions",
+            headers=headers(bridge),
+        )
+        assert sess_res.status_code == 200
+        sessions = sess_res.json()["sessions"]
+        assert len(sessions) == 1
+        assert sessions[0]["native_session_id"] == "ses_1"
+        assert sessions[0]["title"] == "重构登录"
+
+        msg_res = bridge.get(
+            "/api/v1/bridge/native-sessions/opencode/ses_1/messages",
+            headers=headers(bridge),
+        )
+        assert msg_res.status_code == 200
+        msgs = msg_res.json()["messages"]
+        assert [(m["role"], m["text"]) for m in msgs] == [("user", "你好"), ("agent", "收到，我来帮你")]
+
+        claude_msgs = bridge.get(
+            "/api/v1/bridge/native-sessions/claude_code/c_ses_1/messages",
+            headers=headers(bridge),
+        )
+        assert claude_msgs.status_code == 200
+        assert [(m["role"], m["text"]) for m in claude_msgs.json()["messages"]] == [("user", "修个 bug"), ("agent", "已定位")]
+    finally:
+        desktop.registry.discover = orig_discover
+
+
+def test_adapters_build_native_resume_commands() -> None:
+    from app.adapters.base import RunOptions
+    from app.adapters.claude_code import ClaudeCodeAdapter
+    from app.adapters.codex import CodexAdapter
+    from app.adapters.opencode import OpencodeAdapter
+
+    opts = RunOptions(extra={"native_session_id": "ses_abc123"})
+    oc_cmd = OpencodeAdapter().build_command("继续", "/tmp", opts)
+    assert "--session" in oc_cmd and "ses_abc123" in oc_cmd
+
+    cc_cmd = ClaudeCodeAdapter().build_command("继续", "/tmp", opts)
+    assert "--resume" in cc_cmd and "ses_abc123" in cc_cmd
+
+    cx_cmd = CodexAdapter().build_command("继续", "/tmp", opts)
+    assert cx_cmd[:4] == ["codex", "exec", "resume", "ses_abc123"]

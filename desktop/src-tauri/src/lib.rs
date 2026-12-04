@@ -159,6 +159,16 @@ pub fn run() {
                     commands::shutdown_and_exit(app);
                 }
             }
+            // macOS 点 Dock 图标时，若主窗口此前仅被隐藏则重新唤起。
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows,
+                ..
+            } => {
+                if !has_visible_windows {
+                    tray::show_main(app);
+                }
+            }
             // 兜底：任何退出路径都必须收尾，`shutdown` 是幂等的。
             tauri::RunEvent::Exit => {
                 app.state::<CoreState>().shutdown();

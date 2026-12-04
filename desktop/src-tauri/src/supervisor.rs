@@ -69,6 +69,13 @@ pub struct CoreSpec {
 pub fn resolve_spec() -> Result<CoreSpec, CoreError> {
     let port = port_from_env();
     let mut env: Vec<(String, String)> = vec![("JARVIS_DESKTOP_PORT".into(), port.to_string())];
+    if std::env::var_os("JARVIS_DESKTOP_ALLOW_LAN").is_none() {
+        env.push(("JARVIS_DESKTOP_ALLOW_LAN".into(), "1".into()));
+    }
+    #[cfg(unix)]
+    if let Some(path) = enriched_unix_path() {
+        env.push(("PATH".into(), path));
+    }
 
     // 1. 打包版：PyInstaller 产出的单文件可执行，与主程序同目录。
     if let Some(program) = bundled_sidecar() {
@@ -85,9 +92,20 @@ pub fn resolve_spec() -> Result<CoreSpec, CoreError> {
         });
     }
 
-    // 2. 源码版：python -m app
+    // 2. 源码版 / macOS .app 内置资源版：python -m app
     let daemon_dir = daemon_dir()?;
     let program = python_for(&daemon_dir);
+    if let Some(site_packages) = daemon_dir.parent().map(|parent| parent.join("site-packages")) {
+        if site_packages.is_dir() {
+            let mut paths = vec![site_packages];
+            if let Some(existing) = std::env::var_os("PYTHONPATH") {
+                paths.extend(std::env::split_paths(&existing));
+            }
+            if let Ok(joined) = std::env::join_paths(paths) {
+                env.push(("PYTHONPATH".into(), joined.to_string_lossy().into_owned()));
+            }
+        }
+    }
     // 不缓冲：否则打包版没有控制台时，日志会卡在 Python 的块缓冲里，
     // 启动失败时窗口里一个字都看不到。
     if !env.iter().any(|(key, _)| key == "PYTHONUNBUFFERED") {
@@ -108,6 +126,30 @@ fn port_from_env() -> u16 {
         .and_then(|raw| raw.trim().parse::<u16>().ok())
         .filter(|port| *port >= 1024)
         .unwrap_or(DEFAULT_PORT)
+}
+
+#[cfg(unix)]
+fn enriched_unix_path() -> Option<String> {
+    let mut entries: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|raw| std::env::split_paths(&raw).collect())
+        .unwrap_or_default();
+    let mut extras: Vec<PathBuf> = vec![
+        PathBuf::from("/usr/local/bin"),
+        PathBuf::from("/opt/homebrew/bin"),
+    ];
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        extras.push(home.join(".opencode").join("bin"));
+        extras.push(home.join(".local").join("bin"));
+        extras.push(home.join(".cargo").join("bin"));
+    }
+    for dir in extras {
+        if !entries.contains(&dir) {
+            entries.push(dir);
+        }
+    }
+    std::env::join_paths(entries)
+        .ok()
+        .map(|joined| joined.to_string_lossy().into_owned())
 }
 
 fn exe_dir() -> Option<PathBuf> {
@@ -137,6 +179,13 @@ fn daemon_dir() -> Result<PathBuf, CoreError> {
             "JARVIS_DESKTOP_DAEMON_DIR={} 下没有 app/__main__.py",
             candidate.display()
         )));
+    }
+
+    if let Some(dir) = exe_dir() {
+        let bundled = dot_normalize(&dir.join("..").join("Resources").join("daemon"));
+        if bundled.join("app").join("__main__.py").is_file() {
+            return Ok(bundled);
+        }
     }
 
     let mut roots: Vec<PathBuf> = Vec::new();
@@ -189,6 +238,13 @@ fn python_for(daemon_dir: &Path) -> PathBuf {
     let venv = daemon_dir.join(".venv").join("bin").join("python");
     if venv.is_file() {
         return venv;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let sys_py = PathBuf::from("/usr/bin/python3");
+        if sys_py.is_file() {
+            return sys_py;
+        }
     }
     // 没有 venv 时交给 PATH。找不找得到由 spawn 的错误来报告，那里能给出更具体
     // 的信息（错误码 2 = 找不到可执行文件）。

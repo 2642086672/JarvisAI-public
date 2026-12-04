@@ -1347,6 +1347,110 @@ class EmbeddedJme:
         payload["dry_run"] = dry_run
         return payload
 
+    def jkg_overview(self) -> Dict[str, Any]:
+        """Return a read-only JKG overview derived from the embedded store.
+
+        When graph extraction tables (``jkg_nodes`` / ``jkg_edges``) are not
+        present yet, returns zero counts with ``enabled: True`` instead of
+        raising an error.
+        """
+        entity_counts: Dict[str, int] = {"PERSON": 0, "PROJECT": 0, "EVENT": 0}
+        node_count = 0
+        edge_count = 0
+        source_count = 0
+        graph_ready = False
+
+        with self._lock:
+            con = self._connect()
+            try:
+                memory_count = int(
+                    con.execute("SELECT COUNT(*) FROM memory_records").fetchone()[0]
+                )
+                active_memory_count = int(
+                    con.execute(
+                        "SELECT COUNT(*) FROM memory_records WHERE status = 'ACTIVE'"
+                    ).fetchone()[0]
+                )
+                max_updated_row = con.execute(
+                    "SELECT MAX(updated_at) FROM memory_records"
+                ).fetchone()
+                last_sync_row = con.execute(
+                    "SELECT value FROM jme_sync_state WHERE key = 'last_sync_at'"
+                ).fetchone()
+                updated_at = (
+                    (max_updated_row[0] if max_updated_row and max_updated_row[0] else None)
+                    or (last_sync_row["value"] if last_sync_row else None)
+                )
+
+                tables = {
+                    row["name"]
+                    for row in con.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'table' "
+                        "AND name IN ('jkg_nodes', 'jkg_edges', 'jkg_sources')"
+                    ).fetchall()
+                }
+                graph_ready = "jkg_nodes" in tables and "jkg_edges" in tables
+
+                if "jkg_nodes" in tables:
+                    cols = {
+                        row["name"]
+                        for row in con.execute("PRAGMA table_info(jkg_nodes)").fetchall()
+                    }
+                    if "status" in cols:
+                        node_count = int(
+                            con.execute(
+                                "SELECT COUNT(*) FROM jkg_nodes WHERE status = 'ACTIVE'"
+                            ).fetchone()[0]
+                        )
+                    else:
+                        node_count = int(
+                            con.execute("SELECT COUNT(*) FROM jkg_nodes").fetchone()[0]
+                        )
+                    if "entity_type" in cols:
+                        where = "WHERE status = 'ACTIVE'" if "status" in cols else ""
+                        for row in con.execute(
+                            f"SELECT entity_type, COUNT(*) AS cnt FROM jkg_nodes {where} GROUP BY entity_type"
+                        ).fetchall():
+                            etype = str(row["entity_type"] or "").upper()
+                            if etype in entity_counts:
+                                entity_counts[etype] = int(row["cnt"] or 0)
+
+                if "jkg_edges" in tables:
+                    cols = {
+                        row["name"]
+                        for row in con.execute("PRAGMA table_info(jkg_edges)").fetchall()
+                    }
+                    if "status" in cols:
+                        edge_count = int(
+                            con.execute(
+                                "SELECT COUNT(*) FROM jkg_edges WHERE status = 'ACTIVE'"
+                            ).fetchone()[0]
+                        )
+                    else:
+                        edge_count = int(
+                            con.execute("SELECT COUNT(*) FROM jkg_edges").fetchone()[0]
+                        )
+
+                if "jkg_sources" in tables:
+                    source_count = int(
+                        con.execute("SELECT COUNT(*) FROM jkg_sources").fetchone()[0]
+                    )
+            finally:
+                con.close()
+
+        return {
+            "enabled": True,
+            "state": "ready",
+            "status": "ready" if graph_ready else "not_extracted",
+            "node_count": node_count,
+            "edge_count": edge_count,
+            "memory_count": memory_count,
+            "active_memory_count": active_memory_count,
+            "source_count": source_count,
+            "entity_counts": entity_counts,
+            "updated_at": updated_at,
+        }
+
     @staticmethod
     def _open_readonly(source: Path) -> sqlite3.Connection:
         """Open a foreign database without giving SQLite *any* way to write it."""

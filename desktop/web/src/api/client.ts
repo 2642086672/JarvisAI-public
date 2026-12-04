@@ -11,6 +11,9 @@ import type {
   CostLogs,
   CostSummary,
   DiscoveryDevices,
+  EmbeddedJmeImportReport,
+  EmbeddedJmeList,
+  EmbeddedJmeStatus,
   Health,
   MemoryItem,
   MemoryList,
@@ -181,6 +184,55 @@ export class ApiClient {
 
   updateSettings(patch: Partial<Settings> & { jme_token?: string }): Promise<Settings> {
     return this.request<Settings>("/settings", { method: "PUT", body: JSON.stringify(patch) });
+  }
+
+  // ------------------------------------------------------------------ embedded jme
+  jmeStatus(): Promise<EmbeddedJmeStatus> {
+    return this.request<EmbeddedJmeStatus>("/jme/status");
+  }
+
+  jmeList(params: {
+    q?: string;
+    limit?: number;
+    offset?: number;
+    memory_type?: string;
+    status?: string;
+  }): Promise<EmbeddedJmeList> {
+    return this.request<EmbeddedJmeList>("/jme/memories", { query: params });
+  }
+
+  jmeCreate(body: {
+    memory_type: string;
+    content: string;
+    summary?: string;
+    importance?: number;
+    confidence?: number;
+  }): Promise<{ data: MemoryItem }> {
+    return this.request<{ data: MemoryItem }>("/jme/memories", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  jmeUpdate(id: string, patch: Record<string, unknown>): Promise<{ data: MemoryItem }> {
+    return this.request<{ data: MemoryItem }>(`/jme/memories/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+  }
+
+  jmeDelete(id: string, options?: { reason?: string; hard?: boolean }): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>(`/jme/memories/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      query: options,
+    });
+  }
+
+  jmeImport(body: { source_path: string; dry_run?: boolean }): Promise<EmbeddedJmeImportReport> {
+    return this.request<EmbeddedJmeImportReport>("/jme/import", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
   }
 
   // ------------------------------------------------------------------ memory

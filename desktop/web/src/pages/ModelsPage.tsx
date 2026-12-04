@@ -4,7 +4,14 @@ import { useApp } from "../context";
 import { formatUsd, useAsync } from "../hooks";
 import { Badge, Banner, Card, Empty, Field, Modal, Spinner } from "../components/ui";
 
-const API_TYPES = ["openai", "anthropic", "azure-openai", "ollama", "custom"];
+const API_TYPE_OPTIONS = [
+  { value: "openai", label: "OpenAI 兼容" },
+  { value: "anthropic", label: "Anthropic" },
+  { value: "gemini", label: "Gemini" },
+  { value: "azure-openai", label: "Azure OpenAI" },
+  { value: "ollama", label: "Ollama" },
+  { value: "custom", label: "自定义" },
+] as const;
 const EFFORTS = ["minimal", "low", "medium", "high", "xhigh"];
 
 interface ProviderForm {
@@ -65,6 +72,9 @@ export default function ModelsPage() {
   const [providerEditingId, setProviderEditingId] = useState<string | null>(null);
   const [modelForm, setModelForm] = useState<ModelForm | null>(null);
   const [modelEditingId, setModelEditingId] = useState<string | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<
+    { kind: "provider"; provider: Provider } | { kind: "model"; model: ModelEntry } | null
+  >(null);
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
 
@@ -91,16 +101,32 @@ export default function ModelsPage() {
 
   const submitProvider = useCallback(async () => {
     if (!providerForm) return;
+    const name = providerForm.name.trim();
+    const baseUrl = providerForm.base_url.trim();
+    const apiKey = providerForm.api_key.trim();
+    const apiKeyEnv = providerForm.api_key_env.trim();
+    if (!name) {
+      notify("error", "请填写 Provider 名称");
+      return;
+    }
+    if (!baseUrl) {
+      notify("error", "请填写 Base URL");
+      return;
+    }
+    if (!providerEditingId && !apiKey && !apiKeyEnv) {
+      notify("error", "请填写 API Key");
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
-        name: providerForm.name.trim(),
+        name,
         api_type: providerForm.api_type,
-        base_url: providerForm.base_url.trim(),
-        api_key_env: providerForm.api_key_env.trim() || undefined,
+        base_url: baseUrl,
+        api_key_env: apiKeyEnv || undefined,
         cost_multiplier: Number(providerForm.cost_multiplier || 1),
         enabled: providerForm.enabled,
-        ...(providerForm.api_key.trim() ? { api_key: providerForm.api_key.trim() } : {}),
+        ...(apiKey ? { api_key: apiKey } : {}),
         ...(providerEditingId ? {} : { id: providerForm.id.trim() || undefined }),
       };
       if (providerEditingId) {
@@ -120,22 +146,9 @@ export default function ModelsPage() {
     }
   }, [client, notify, providerEditingId, providerForm, providers]);
 
-  const removeProvider = useCallback(
-    async (provider: Provider) => {
-      const cascade = provider.models.length > 0;
-      if (!window.confirm(cascade ? `将同时删除 ${provider.models.length} 个模型，确认？` : "确认删除该 Provider？")) {
-        return;
-      }
-      try {
-        await client.deleteProvider(provider.id, cascade);
-        notify("ok", "Provider 已删除");
-        providers.reload();
-      } catch (error) {
-        notify("error", (error as Error).message);
-      }
-    },
-    [client, notify, providers],
-  );
+  const removeProvider = useCallback((provider: Provider) => {
+    setConfirmDeleteTarget({ kind: "provider", provider });
+  }, []);
 
   const openCreateModel = useCallback((providerId: string) => {
     setModelEditingId(null);
@@ -161,12 +174,17 @@ export default function ModelsPage() {
 
   const submitModel = useCallback(async () => {
     if (!modelForm) return;
+    const modelId = modelForm.model_id.trim();
+    if (!modelId) {
+      notify("error", "请填写 Model ID");
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         provider_id: modelForm.provider_id,
-        model_id: modelForm.model_id.trim(),
-        display_name: modelForm.display_name.trim() || undefined,
+        model_id: modelId,
+        display_name: modelForm.display_name.trim() || modelId,
         input_cost_per_million: Number(modelForm.input_cost_per_million || 0),
         output_cost_per_million: Number(modelForm.output_cost_per_million || 0),
         cache_read_cost_per_million: Number(modelForm.cache_read_cost_per_million || 0),
@@ -196,19 +214,30 @@ export default function ModelsPage() {
     }
   }, [client, modelEditingId, modelForm, notify, providers]);
 
-  const removeModel = useCallback(
-    async (model: ModelEntry) => {
-      if (!window.confirm(`删除模型 ${model.model_id}？`)) return;
-      try {
-        await client.deleteModel(model.id);
+  const removeModel = useCallback((model: ModelEntry) => {
+    setConfirmDeleteTarget({ kind: "model", model });
+  }, []);
+
+  const confirmDelete = useCallback(async () => {
+    if (!confirmDeleteTarget) return;
+    setSaving(true);
+    try {
+      if (confirmDeleteTarget.kind === "provider") {
+        const p = confirmDeleteTarget.provider;
+        await client.deleteProvider(p.id, p.models.length > 0);
+        notify("ok", "Provider 已删除");
+      } else {
+        await client.deleteModel(confirmDeleteTarget.model.id);
         notify("ok", "模型已删除");
-        providers.reload();
-      } catch (error) {
-        notify("error", (error as Error).message);
       }
-    },
-    [client, notify, providers],
-  );
+      setConfirmDeleteTarget(null);
+      providers.reload();
+    } catch (error) {
+      notify("error", (error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }, [client, confirmDeleteTarget, notify, providers]);
 
   const downloadExport = useCallback(async () => {
     try {
@@ -233,7 +262,11 @@ export default function ModelsPage() {
     <div className="stack">
       <Card
         title="Provider 与模型"
-        hint={`${providers.data?.provider_count ?? 0} 个 Provider · ${providers.data?.model_count ?? 0} 个模型`}
+        hint={`${providers.data?.provider_count ?? 0} 个 Provider · ${providers.data?.model_count ?? 0} 个模型 · v${providers.data?.version ?? 1}${
+          providers.data?.last_sync_at
+            ? ` · 最近同步 ${providers.data.last_sync_at.replace("T", " ").slice(0, 16)}`
+            : " · 尚未与手机同步"
+        }`}
         actions={
           <>
             <button className="btn btn-sm" onClick={downloadExport}>
@@ -264,6 +297,7 @@ export default function ModelsPage() {
                     <div className="row" style={{ gap: 8 }}>
                       <strong>{provider.name}</strong>
                       <Badge kind="neutral">{provider.api_type}</Badge>
+                      {provider.source === "mobile" && <Badge kind="accent">来自手机</Badge>}
                       <Badge kind={provider.enabled ? "ok" : "neutral"} dot>
                         {provider.enabled ? "启用" : "停用"}
                       </Badge>
@@ -287,7 +321,7 @@ export default function ModelsPage() {
                       编辑
                     </button>
                     <button className="btn btn-sm" onClick={() => openCreateModel(provider.id)}>
-                      加模型
+                      + 添加模型
                     </button>
                     <button className="btn btn-sm btn-danger" onClick={() => removeProvider(provider)}>
                       删除
@@ -298,9 +332,19 @@ export default function ModelsPage() {
                 {expanded === provider.id && (
                   <div className="table-wrap" style={{ marginTop: 10 }}>
                     {provider.models.length === 0 ? (
-                      <Empty>该 Provider 下还没有模型</Empty>
+                      <Empty>
+                        该 Provider 下还没有模型，
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => openCreateModel(provider.id)}
+                          type="button"
+                        >
+                          + 添加模型
+                        </button>
+                      </Empty>
                     ) : (
-                      <table className="table">
+                      <>
+                        <table className="table">
                         <thead>
                           <tr>
                             <th>模型</th>
@@ -344,6 +388,16 @@ export default function ModelsPage() {
                           ))}
                         </tbody>
                       </table>
+                        <div style={{ marginTop: 8 }}>
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => openCreateModel(provider.id)}
+                            type="button"
+                          >
+                            + 添加模型
+                          </button>
+                        </div>
+                      </>
                     )}
                   </div>
                 )}
@@ -369,50 +423,33 @@ export default function ModelsPage() {
           }
         >
           <div className="grid grid-2">
-            <Field label="名称" htmlFor="p-name">
+            <Field label="名称 *" htmlFor="p-name">
               <input
                 id="p-name"
                 type="text"
+                placeholder="例如 OpenAI / DeepSeek / 本地代理"
                 value={providerForm.name}
                 onChange={(event) => setProviderForm({ ...providerForm, name: event.target.value })}
               />
             </Field>
-            <Field label="ID（可选）" htmlFor="p-id" hint="留空按名称自动生成">
-              <input
-                id="p-id"
-                type="text"
-                disabled={Boolean(providerEditingId)}
-                value={providerForm.id}
-                onChange={(event) => setProviderForm({ ...providerForm, id: event.target.value })}
-              />
-            </Field>
-          </div>
-          <div className="grid grid-2">
-            <Field label="API 类型" htmlFor="p-type">
+            <Field label="API 类型 / 协议" htmlFor="p-type">
               <select
                 id="p-type"
                 value={providerForm.api_type}
                 onChange={(event) => setProviderForm({ ...providerForm, api_type: event.target.value })}
               >
-                {API_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
+                {API_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
+                {!API_TYPE_OPTIONS.some((opt) => opt.value === providerForm.api_type) && (
+                  <option value={providerForm.api_type}>{providerForm.api_type}</option>
+                )}
               </select>
             </Field>
-            <Field label="成本倍率" htmlFor="p-mult">
-              <input
-                id="p-mult"
-                type="number"
-                min={0}
-                step={0.1}
-                value={providerForm.cost_multiplier}
-                onChange={(event) => setProviderForm({ ...providerForm, cost_multiplier: event.target.value })}
-              />
-            </Field>
           </div>
-          <Field label="Base URL" htmlFor="p-url">
+          <Field label="Base URL *" htmlFor="p-url">
             <input
               id="p-url"
               type="url"
@@ -421,37 +458,63 @@ export default function ModelsPage() {
               onChange={(event) => setProviderForm({ ...providerForm, base_url: event.target.value })}
             />
           </Field>
-          <div className="grid grid-2">
-            <Field
-              label="API Key"
-              htmlFor="p-key"
-              hint={providerEditingId ? "留空表示不修改；填写则覆盖" : "加密存储，接口只回脱敏尾号"}
-            >
-              <input
-                id="p-key"
-                type="password"
-                autoComplete="new-password"
-                value={providerForm.api_key}
-                onChange={(event) => setProviderForm({ ...providerForm, api_key: event.target.value })}
-              />
-            </Field>
-            <Field label="或用环境变量名" htmlFor="p-env" hint="例如 MY_PROVIDER_KEY">
-              <input
-                id="p-env"
-                type="text"
-                value={providerForm.api_key_env}
-                onChange={(event) => setProviderForm({ ...providerForm, api_key_env: event.target.value })}
-              />
-            </Field>
-          </div>
-          <label className="checkbox">
+          <Field
+            label={providerEditingId ? "API Key" : "API Key *"}
+            htmlFor="p-key"
+            hint={providerEditingId ? "留空表示不修改；填写则覆盖（加密存储，绝不明文回显）" : "加密存储，接口只回脱敏尾号"}
+          >
             <input
-              type="checkbox"
-              checked={providerForm.enabled}
-              onChange={(event) => setProviderForm({ ...providerForm, enabled: event.target.checked })}
+              id="p-key"
+              type="password"
+              autoComplete="new-password"
+              value={providerForm.api_key}
+              onChange={(event) => setProviderForm({ ...providerForm, api_key: event.target.value })}
             />
-            启用该 Provider
-          </label>
+          </Field>
+          <details style={{ marginTop: 10 }}>
+            <summary className="faint" style={{ cursor: "pointer", fontSize: 12 }}>
+              高级选项（选填）
+            </summary>
+            <div className="stack" style={{ marginTop: 10 }}>
+              <div className="grid grid-2">
+                <Field label="ID（可选）" htmlFor="p-id" hint="留空按名称自动生成">
+                  <input
+                    id="p-id"
+                    type="text"
+                    disabled={Boolean(providerEditingId)}
+                    value={providerForm.id}
+                    onChange={(event) => setProviderForm({ ...providerForm, id: event.target.value })}
+                  />
+                </Field>
+                <Field label="成本倍率" htmlFor="p-mult">
+                  <input
+                    id="p-mult"
+                    type="number"
+                    min={0}
+                    step={0.1}
+                    value={providerForm.cost_multiplier}
+                    onChange={(event) => setProviderForm({ ...providerForm, cost_multiplier: event.target.value })}
+                  />
+                </Field>
+              </div>
+              <Field label="或用环境变量名" htmlFor="p-env" hint="例如 MY_PROVIDER_KEY">
+                <input
+                  id="p-env"
+                  type="text"
+                  value={providerForm.api_key_env}
+                  onChange={(event) => setProviderForm({ ...providerForm, api_key_env: event.target.value })}
+                />
+              </Field>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={providerForm.enabled}
+                  onChange={(event) => setProviderForm({ ...providerForm, enabled: event.target.checked })}
+                />
+                启用该 Provider
+              </label>
+            </div>
+          </details>
         </Modal>
       )}
 
@@ -471,7 +534,7 @@ export default function ModelsPage() {
           }
         >
           <div className="grid grid-2">
-            <Field label="model_id" htmlFor="m-model" hint="上游真实模型名">
+            <Field label="Model ID *" htmlFor="m-model" hint="上游真实模型名，如 gpt-4o / deepseek-chat">
               <input
                 id="m-model"
                 type="text"
@@ -479,7 +542,7 @@ export default function ModelsPage() {
                 onChange={(event) => setModelForm({ ...modelForm, model_id: event.target.value })}
               />
             </Field>
-            <Field label="显示名" htmlFor="m-display">
+            <Field label="显示名称（选填）" htmlFor="m-display" hint="留空默认同 Model ID">
               <input
                 id="m-display"
                 type="text"
@@ -488,85 +551,117 @@ export default function ModelsPage() {
               />
             </Field>
           </div>
-          <div className="grid grid-2">
-            <Field label="输入价 / 百万 token (USD)" htmlFor="m-in">
-              <input
-                id="m-in"
-                type="number"
-                min={0}
-                step={0.01}
-                value={modelForm.input_cost_per_million}
-                onChange={(event) => setModelForm({ ...modelForm, input_cost_per_million: event.target.value })}
-              />
-            </Field>
-            <Field label="输出价 / 百万 token (USD)" htmlFor="m-out">
-              <input
-                id="m-out"
-                type="number"
-                min={0}
-                step={0.01}
-                value={modelForm.output_cost_per_million}
-                onChange={(event) => setModelForm({ ...modelForm, output_cost_per_million: event.target.value })}
-              />
-            </Field>
-          </div>
-          <div className="grid grid-2">
-            <Field label="缓存读价 / 百万 token (USD)" htmlFor="m-cache">
-              <input
-                id="m-cache"
-                type="number"
-                min={0}
-                step={0.01}
-                value={modelForm.cache_read_cost_per_million}
-                onChange={(event) => setModelForm({ ...modelForm, cache_read_cost_per_million: event.target.value })}
-              />
-            </Field>
-            <Field label="上下文窗口" htmlFor="m-ctx">
-              <input
-                id="m-ctx"
-                type="number"
-                min={0}
-                step={1000}
-                value={modelForm.context_window}
-                onChange={(event) => setModelForm({ ...modelForm, context_window: event.target.value })}
-              />
-            </Field>
-          </div>
-          <Field label="推理档位" htmlFor="m-efforts">
-            <div className="row" style={{ gap: 10 }}>
-              {EFFORTS.map((effort) => (
-                <label className="checkbox" key={effort}>
+          <details style={{ marginTop: 10 }}>
+            <summary className="faint" style={{ cursor: "pointer", fontSize: 12 }}>
+              高级选项（选填）
+            </summary>
+            <div className="stack" style={{ marginTop: 10 }}>
+              <div className="grid grid-2">
+                <Field label="输入价 / 百万 token (USD)" htmlFor="m-in">
                   <input
-                    type="checkbox"
-                    checked={modelForm.reasoning_efforts.includes(effort)}
-                    onChange={(event) => {
-                      const next = event.target.checked
-                        ? [...modelForm.reasoning_efforts, effort]
-                        : modelForm.reasoning_efforts.filter((item) => item !== effort);
-                      setModelForm({ ...modelForm, reasoning_efforts: next });
-                    }}
+                    id="m-in"
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={modelForm.input_cost_per_million}
+                    onChange={(event) => setModelForm({ ...modelForm, input_cost_per_million: event.target.value })}
                   />
-                  {effort}
-                </label>
-              ))}
+                </Field>
+                <Field label="输出价 / 百万 token (USD)" htmlFor="m-out">
+                  <input
+                    id="m-out"
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={modelForm.output_cost_per_million}
+                    onChange={(event) => setModelForm({ ...modelForm, output_cost_per_million: event.target.value })}
+                  />
+                </Field>
+              </div>
+              <div className="grid grid-2">
+                <Field label="缓存读价 / 百万 token (USD)" htmlFor="m-cache">
+                  <input
+                    id="m-cache"
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={modelForm.cache_read_cost_per_million}
+                    onChange={(event) => setModelForm({ ...modelForm, cache_read_cost_per_million: event.target.value })}
+                  />
+                </Field>
+                <Field label="上下文窗口" htmlFor="m-ctx">
+                  <input
+                    id="m-ctx"
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={modelForm.context_window}
+                    onChange={(event) => setModelForm({ ...modelForm, context_window: event.target.value })}
+                  />
+                </Field>
+              </div>
+              <Field label="推理档位" htmlFor="m-efforts">
+                <div className="row" style={{ gap: 10 }}>
+                  {EFFORTS.map((effort) => (
+                    <label className="checkbox" key={effort}>
+                      <input
+                        type="checkbox"
+                        checked={modelForm.reasoning_efforts.includes(effort)}
+                        onChange={(event) => {
+                          const next = event.target.checked
+                            ? [...modelForm.reasoning_efforts, effort]
+                            : modelForm.reasoning_efforts.filter((item) => item !== effort);
+                          setModelForm({ ...modelForm, reasoning_efforts: next });
+                        }}
+                      />
+                      {effort}
+                    </label>
+                  ))}
+                </div>
+              </Field>
+              <Field label="标签（逗号分隔）" htmlFor="m-tags">
+                <input
+                  id="m-tags"
+                  type="text"
+                  value={modelForm.tags}
+                  onChange={(event) => setModelForm({ ...modelForm, tags: event.target.value })}
+                />
+              </Field>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={modelForm.enabled}
+                  onChange={(event) => setModelForm({ ...modelForm, enabled: event.target.checked })}
+                />
+                启用该模型
+              </label>
             </div>
-          </Field>
-          <Field label="标签（逗号分隔）" htmlFor="m-tags">
-            <input
-              id="m-tags"
-              type="text"
-              value={modelForm.tags}
-              onChange={(event) => setModelForm({ ...modelForm, tags: event.target.value })}
-            />
-          </Field>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={modelForm.enabled}
-              onChange={(event) => setModelForm({ ...modelForm, enabled: event.target.checked })}
-            />
-            启用该模型
-          </label>
+          </details>
+        </Modal>
+      )}
+
+      {confirmDeleteTarget && (
+        <Modal
+          title={confirmDeleteTarget.kind === "provider" ? "删除 Provider" : "删除模型"}
+          onClose={() => setConfirmDeleteTarget(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setConfirmDeleteTarget(null)}>
+                取消
+              </button>
+              <button className="btn btn-danger" disabled={saving} onClick={confirmDelete}>
+                {saving ? "删除中…" : "确认删除"}
+              </button>
+            </>
+          }
+        >
+          <p style={{ margin: 0 }}>
+            {confirmDeleteTarget.kind === "provider"
+              ? confirmDeleteTarget.provider.models.length > 0
+                ? `确认删除「${confirmDeleteTarget.provider.name}」及其下 ${confirmDeleteTarget.provider.models.length} 个模型？删除后将同步到已配对手机。`
+                : `确认删除「${confirmDeleteTarget.provider.name}」？删除后将同步到已配对手机。`
+              : `确认删除模型「${confirmDeleteTarget.model.model_id}」？删除后将同步到已配对手机。`}
+          </p>
         </Modal>
       )}
     </div>

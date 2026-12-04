@@ -21,6 +21,7 @@ raising 500, so the console can render a degraded screen.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import re
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
@@ -40,6 +41,19 @@ MAX_CONTENT = 100_000
 
 def _hash_fingerprint(text: str) -> str:
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
+
+
+def _should_trust_env(url: str) -> bool:
+    """Bypass system/env HTTP proxies for loopback/local JME URLs."""
+    host = (urlsplit(url).hostname or "").strip().lower()
+    if not host:
+        return True
+    if host in ("localhost", "0.0.0.0"):
+        return False
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return True
 
 
 class JmeProxy:
@@ -68,6 +82,7 @@ class JmeProxy:
             timeout=float(self.store.config.jme_timeout_seconds or 10.0),
             headers=headers,
             follow_redirects=False,
+            trust_env=_should_trust_env(self._target()),
             transport=self._transport,
         )
 
@@ -118,7 +133,11 @@ class JmeProxy:
         except ApiError:
             return False
         try:
-            with httpx.Client(timeout=timeout, transport=self._transport) as client:
+            with httpx.Client(
+                timeout=timeout,
+                trust_env=_should_trust_env(base),
+                transport=self._transport,
+            ) as client:
                 response = client.get(f"{base}/api/v1/health")
             return response.status_code < 400
         except httpx.HTTPError:

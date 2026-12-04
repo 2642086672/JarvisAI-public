@@ -215,18 +215,54 @@ def build_summary(
     except sqlite3.Error as exc:
         return empty_summary(db_path, days, float(rate), f"只读打开失败: {exc}")
     try:
-        if not _table_exists(con, "usage_daily_rollups"):
+        has_rollups = _table_exists(con, "usage_daily_rollups")
+        has_logs = _table_exists(con, "proxy_request_logs")
+        if not has_rollups and not has_logs:
             return empty_summary(db_path, days, float(rate), "缺少 usage_daily_rollups 表")
 
-        rows = _query(
-            con,
-            "SELECT date, app_type, provider_id, model, request_count, success_count,"
-            " input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,"
-            " total_cost_usd"
-            " FROM usage_daily_rollups WHERE date >= ? AND date <= ?"
-            " ORDER BY date ASC",
-            (since.isoformat(), today.isoformat()),
-        )
+        rows: List[Any] = []
+        if has_rollups:
+            rows.extend(
+                _query(
+                    con,
+                    "SELECT date, app_type, provider_id, model, request_count, success_count,"
+                    " input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,"
+                    " total_cost_usd"
+                    " FROM usage_daily_rollups WHERE date >= ? AND date <= ?"
+                    " ORDER BY date ASC",
+                    (since.isoformat(), today.isoformat()),
+                )
+            )
+        rolled_dates = {str(r["date"]) for r in rows}
+
+        if has_logs:
+            since_ts = int(datetime.combine(since, datetime.min.time()).timestamp())
+            until_ts = int(datetime.combine(today + timedelta(days=1), datetime.min.time()).timestamp())
+            success_expr = (
+                "SUM(CASE WHEN status_code >= 200 AND status_code < 400 THEN 1 ELSE 0 END)"
+                if _has_column(con, "proxy_request_logs", "status_code")
+                else "COUNT(*)"
+            )
+            log_rows = _query(
+                con,
+                f"SELECT date(created_at, 'unixepoch', 'localtime') AS date,"
+                " app_type, provider_id, model,"
+                " COUNT(*) AS request_count,"
+                f" {success_expr} AS success_count,"
+                " SUM(COALESCE(input_tokens, 0)) AS input_tokens,"
+                " SUM(COALESCE(output_tokens, 0)) AS output_tokens,"
+                " SUM(COALESCE(cache_read_tokens, 0)) AS cache_read_tokens,"
+                " SUM(COALESCE(cache_creation_tokens, 0)) AS cache_creation_tokens,"
+                " SUM(CAST(COALESCE(total_cost_usd, 0) AS REAL)) AS total_cost_usd"
+                " FROM proxy_request_logs"
+                " WHERE created_at >= ? AND created_at < ?"
+                " GROUP BY date, app_type, provider_id, model"
+                " ORDER BY date ASC",
+                (since_ts, until_ts),
+            )
+            for row in log_rows:
+                if str(row["date"] or "") not in rolled_dates:
+                    rows.append(row)
         provider_names = _provider_names(con)
 
         totals = {

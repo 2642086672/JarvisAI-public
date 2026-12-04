@@ -25,7 +25,7 @@ from ..security import get_vault, mask_secret, resolve_env_secret
 PROVIDER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 MODEL_ROW_ID_RE = PROVIDER_ID_RE
 SCHEMA_VERSION = 1
-API_TYPES = ("openai", "anthropic", "azure-openai", "ollama", "custom")
+API_TYPES = ("openai", "anthropic", "gemini", "azure-openai", "ollama", "custom")
 REASONING_EFFORTS = ("minimal", "low", "medium", "high", "xhigh")
 URL_RE = re.compile(r"^https?://[^\s]{1,400}$")
 ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
@@ -72,6 +72,40 @@ DEFAULT_CATALOG: Dict[str, List[Dict[str, Any]]] = {
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _parse_ts_ms(value: Any) -> int:
+    """Normalize an ISO-8601 string or epoch ms/s number into UTC milliseconds."""
+    if value is None or value == "":
+        return 0
+    if isinstance(value, (int, float)):
+        num = int(value)
+        if num <= 0:
+            return 0
+        return num * 1000 if num < 10_000_000_000 else num
+    text = str(value).strip()
+    if not text:
+        return 0
+    if text.isdigit():
+        return _parse_ts_ms(int(text))
+    try:
+        iso = text[:-1] + "+00:00" if text.endswith("Z") else text
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except ValueError:
+        return 0
+
+
+def _ts_ms_to_iso(ts_ms: int) -> str:
+    if ts_ms <= 0:
+        return _now()
+    return (
+        datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
 
 
 def _slugify(text: str, fallback: str = "item") -> str:
@@ -134,7 +168,13 @@ class ModelRegistry:
         self.path = self.home / "models.json"
         self._lock = threading.RLock()
         self._vault = get_vault(self.home)
-        self._data: Dict[str, Any] = {"schema_version": SCHEMA_VERSION, "providers": [], "models": []}
+        self._data: Dict[str, Any] = {
+            "schema_version": SCHEMA_VERSION,
+            "version": 1,
+            "last_sync_at": None,
+            "providers": [],
+            "models": [],
+        }
         self._load()
 
     # ------------------------------------------------------------------ storage
@@ -148,6 +188,8 @@ class ModelRegistry:
                 if isinstance(raw, dict):
                     self._data = {
                         "schema_version": int(raw.get("schema_version") or SCHEMA_VERSION),
+                        "version": int(raw.get("version") or 1),
+                        "last_sync_at": raw.get("last_sync_at"),
                         "providers": [p for p in raw.get("providers") or [] if isinstance(p, dict)],
                         "models": [m for m in raw.get("models") or [] if isinstance(m, dict)],
                     }
@@ -155,14 +197,21 @@ class ModelRegistry:
             # First run: seed a key-less starter catalog (no secrets involved).
             self._data = {
                 "schema_version": SCHEMA_VERSION,
+                "version": 1,
+                "last_sync_at": None,
                 "providers": [self._new_provider(p) for p in DEFAULT_CATALOG["providers"]],
                 "models": [],
             }
             self._persist()
 
+    def _bump_version(self) -> None:
+        self._data["version"] = int(self._data.get("version") or 1) + 1
+
     def _persist(self) -> None:
         payload = {
             "schema_version": SCHEMA_VERSION,
+            "version": int(self._data.get("version") or 1),
+            "last_sync_at": self._data.get("last_sync_at"),
             "updated_at": _now(),
             "providers": self._data["providers"],
             "models": self._data["models"],
@@ -203,6 +252,8 @@ class ModelRegistry:
             "api_key_env": api_key_env,
             "enabled": _as_bool(payload.get("enabled"), True),
             "cost_multiplier": _as_float(payload.get("cost_multiplier", 1.0), "cost_multiplier", maximum=100.0),
+            "source": str(payload.get("source") or "desktop"),
+            "deleted_at": None,
             "created_at": now,
             "updated_at": now,
         }
@@ -222,6 +273,7 @@ class ModelRegistry:
             "api_key_masked": masked,
             "enabled": bool(provider.get("enabled", True)),
             "cost_multiplier": float(provider.get("cost_multiplier") or 1.0),
+            "source": provider.get("source") or "desktop",
             "created_at": provider.get("created_at"),
             "updated_at": provider.get("updated_at"),
             "models": [self._public_model(m) for m in models],
@@ -241,45 +293,61 @@ class ModelRegistry:
             "reasoning_efforts": list(model.get("reasoning_efforts") or []),
             "enabled": bool(model.get("enabled", True)),
             "tags": list(model.get("tags") or []),
+            "source": model.get("source") or "desktop",
             "created_at": model.get("created_at"),
             "updated_at": model.get("updated_at"),
         }
 
-    def _find_provider(self, provider_id: str) -> Dict[str, Any]:
+    def _find_provider(self, provider_id: str, *, include_deleted: bool = False) -> Dict[str, Any]:
         for provider in self._data["providers"]:
             if provider.get("id") == provider_id:
+                if not include_deleted and provider.get("deleted_at"):
+                    continue
                 return provider
         raise NotFound("provider_not_found", "Provider 不存在")
 
-    def _find_model(self, model_row_id: str) -> Dict[str, Any]:
+    def _find_model(self, model_row_id: str, *, include_deleted: bool = False) -> Dict[str, Any]:
         for model in self._data["models"]:
             if model.get("id") == model_row_id:
+                if not include_deleted and model.get("deleted_at"):
+                    continue
                 return model
         raise NotFound("model_not_found", "模型不存在")
 
     # ---------------------------------------------------------------- providers
     def list_all(self) -> Dict[str, Any]:
         with self._lock:
+            active_models = [m for m in self._data["models"] if not m.get("deleted_at")]
+            active_providers = [p for p in self._data["providers"] if not p.get("deleted_at")]
             models_by_provider: Dict[str, List[Dict[str, Any]]] = {}
-            for model in self._data["models"]:
+            for model in active_models:
                 models_by_provider.setdefault(str(model.get("provider_id")), []).append(model)
             providers = [
                 self._public_provider(p, models_by_provider.get(str(p.get("id")), []))
-                for p in self._data["providers"]
+                for p in active_providers
             ]
             return {
                 "schema_version": SCHEMA_VERSION,
+                "version": int(self._data.get("version") or 1),
+                "last_sync_at": self._data.get("last_sync_at"),
                 "provider_count": len(providers),
-                "model_count": len(self._data["models"]),
+                "model_count": len(active_models),
                 "providers": providers,
             }
 
     def create_provider(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:
             provider = self._new_provider(payload or {})
-            if any(p.get("id") == provider["id"] for p in self._data["providers"]):
+            if any(
+                p.get("id") == provider["id"] and not p.get("deleted_at")
+                for p in self._data["providers"]
+            ):
                 raise Conflict("provider_exists", "Provider id 已存在")
+            self._data["providers"] = [
+                p for p in self._data["providers"] if p.get("id") != provider["id"]
+            ]
             self._data["providers"].append(provider)
+            self._bump_version()
             self._persist()
             return self._public_provider(provider, [])
 
@@ -319,21 +387,36 @@ class ModelRegistry:
                 else:
                     provider["api_key_enc"] = self._vault.encrypt(raw_key.strip())
             provider["updated_at"] = _now()
+            self._bump_version()
             self._persist()
-            models = [m for m in self._data["models"] if m.get("provider_id") == provider_id]
+            models = [
+                m
+                for m in self._data["models"]
+                if m.get("provider_id") == provider_id and not m.get("deleted_at")
+            ]
             return self._public_provider(provider, models)
 
     def delete_provider(self, provider_id: str, cascade: bool = False) -> Dict[str, Any]:
         with self._lock:
             provider = self._find_provider(provider_id)
-            owned = [m for m in self._data["models"] if m.get("provider_id") == provider_id]
+            owned = [
+                m
+                for m in self._data["models"]
+                if m.get("provider_id") == provider_id and not m.get("deleted_at")
+            ]
             if owned and not cascade:
                 raise Conflict(
                     "provider_in_use",
                     f"Provider 下仍有 {len(owned)} 个模型，需 cascade=true 才能删除",
                 )
-            self._data["models"] = [m for m in self._data["models"] if m.get("provider_id") != provider_id]
-            self._data["providers"] = [p for p in self._data["providers"] if p.get("id") != provider_id]
+            now = _now()
+            for model in owned:
+                model["deleted_at"] = now
+                model["updated_at"] = now
+            provider["deleted_at"] = now
+            provider["updated_at"] = now
+            provider["api_key_enc"] = ""
+            self._bump_version()
             self._persist()
             return {"deleted": True, "id": provider["id"], "cascaded_models": len(owned)}
 
@@ -374,6 +457,8 @@ class ModelRegistry:
             "reasoning_efforts": clean_efforts,
             "enabled": _as_bool(payload.get("enabled"), True),
             "tags": clean_tags,
+            "source": str(payload.get("source") or "desktop"),
+            "deleted_at": None,
             "created_at": now,
             "updated_at": now,
         }
@@ -381,12 +466,18 @@ class ModelRegistry:
     def create_model(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:
             model = self._new_model(payload or {})
-            provider_models = [m for m in self._data["models"] if m.get("provider_id") == model["provider_id"]]
+            provider_models = [
+                m
+                for m in self._data["models"]
+                if m.get("provider_id") == model["provider_id"] and not m.get("deleted_at")
+            ]
             if len(provider_models) >= MAX_MODELS_PER_PROVIDER:
                 raise Conflict("too_many_models", f"单个 Provider 最多 {MAX_MODELS_PER_PROVIDER} 个模型")
-            if any(m.get("id") == model["id"] for m in self._data["models"]):
+            if any(m.get("id") == model["id"] and not m.get("deleted_at") for m in self._data["models"]):
                 raise Conflict("model_exists", "模型 id 已存在")
+            self._data["models"] = [m for m in self._data["models"] if m.get("id") != model["id"]]
             self._data["models"].append(model)
+            self._bump_version()
             self._persist()
             return self._public_model(model)
 
@@ -428,13 +519,17 @@ class ModelRegistry:
             if "enabled" in payload:
                 model["enabled"] = _as_bool(payload.get("enabled"), True)
             model["updated_at"] = _now()
+            self._bump_version()
             self._persist()
             return self._public_model(model)
 
     def delete_model(self, model_row_id: str) -> Dict[str, Any]:
         with self._lock:
             model = self._find_model(model_row_id)
-            self._data["models"] = [m for m in self._data["models"] if m.get("id") != model_row_id]
+            now = _now()
+            model["deleted_at"] = now
+            model["updated_at"] = now
+            self._bump_version()
             self._persist()
             return {"deleted": True, "id": model["id"]}
 
@@ -444,6 +539,8 @@ class ModelRegistry:
         with self._lock:
             providers = []
             for provider in self._data["providers"]:
+                if provider.get("deleted_at"):
+                    continue
                 providers.append(
                     {
                         "id": provider.get("id"),
@@ -458,7 +555,7 @@ class ModelRegistry:
                         ),
                     }
                 )
-            models = [self._public_model(m) for m in self._data["models"]]
+            models = [self._public_model(m) for m in self._data["models"] if not m.get("deleted_at")]
         return {
             "schema": "jarvis.models.client.v1",
             "generated_at": _now(),
@@ -467,6 +564,273 @@ class ModelRegistry:
             "providers": providers,
             "models": models,
         }
+
+    # --------------------------------------------------------------- device sync
+    def device_sync(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Bidirectional LWW (last-write-wins) sync with a paired mobile device.
+
+        Secrets: incoming ``api_key`` values are encrypted immediately with the
+        local vault. Outgoing entries include plaintext ``api_key`` *only* inside
+        this paired-device response so the mobile device can persist them to
+        ``expo-secure-store``; console endpoints and audit logs never expose keys.
+        """
+        body = payload or {}
+        if not isinstance(body, dict):
+            raise BadRequest("invalid_request", "请求体必须是 JSON 对象")
+        raw_providers = body.get("providers")
+        raw_models = body.get("models")
+        if raw_providers is None:
+            raw_providers = []
+        if raw_models is None:
+            raw_models = []
+        if not isinstance(raw_providers, list) or not isinstance(raw_models, list):
+            raise BadRequest("invalid_request", "providers 与 models 必须是数组")
+
+        synced_at = _now()
+        changed = False
+
+        with self._lock:
+            providers_by_id: Dict[str, Dict[str, Any]] = {
+                str(p.get("id")): p for p in self._data["providers"] if p.get("id")
+            }
+            models_by_id: Dict[str, Dict[str, Any]] = {
+                str(m.get("id")): m for m in self._data["models"] if m.get("id")
+            }
+
+            for item in raw_providers:
+                if not isinstance(item, dict):
+                    continue
+                pid = _as_text(item.get("id"), "id", max_len=64)
+                if not pid or not PROVIDER_ID_RE.match(pid):
+                    continue
+                incoming_ts = _parse_ts_ms(item.get("updated_at"))
+                deleted_ts = _parse_ts_ms(item.get("deleted_at"))
+                deleted_iso = _ts_ms_to_iso(deleted_ts) if deleted_ts > 0 else None
+                updated_iso = _ts_ms_to_iso(incoming_ts)
+                raw_key = item.get("api_key")
+                clean_key = (
+                    raw_key.strip()
+                    if isinstance(raw_key, str) and raw_key.strip() and len(raw_key) <= 512
+                    else ""
+                )
+
+                existing = providers_by_id.get(pid)
+                if existing is None:
+                    if deleted_iso is not None:
+                        record: Dict[str, Any] = {
+                            "id": pid,
+                            "name": _as_text(item.get("name"), "name", max_len=120) or pid,
+                            "api_type": "custom",
+                            "base_url": "https://deleted.invalid",
+                            "api_key_enc": "",
+                            "api_key_env": "",
+                            "enabled": False,
+                            "cost_multiplier": 1.0,
+                            "source": "mobile",
+                            "deleted_at": deleted_iso,
+                            "created_at": updated_iso,
+                            "updated_at": deleted_iso,
+                        }
+                        self._data["providers"].append(record)
+                        providers_by_id[pid] = record
+                        changed = True
+                        continue
+
+                    name = _as_text(item.get("name"), "name", max_len=120) or pid
+                    api_type = _as_text(item.get("api_type"), "api_type", max_len=32) or "openai"
+                    if api_type not in API_TYPES:
+                        api_type = "custom"
+                    base_url = _as_text(item.get("base_url"), "base_url", max_len=400)
+                    if not URL_RE.match(base_url):
+                        continue
+                    record = {
+                        "id": pid,
+                        "name": name,
+                        "api_type": api_type,
+                        "base_url": base_url,
+                        "api_key_enc": self._vault.encrypt(clean_key) if clean_key else "",
+                        "api_key_env": "",
+                        "enabled": _as_bool(item.get("enabled"), True),
+                        "cost_multiplier": 1.0,
+                        "source": "mobile",
+                        "deleted_at": None,
+                        "created_at": updated_iso,
+                        "updated_at": updated_iso,
+                    }
+                    self._data["providers"].append(record)
+                    providers_by_id[pid] = record
+                    changed = True
+                else:
+                    existing_ts = _parse_ts_ms(existing.get("updated_at"))
+                    if incoming_ts > existing_ts:
+                        if deleted_iso is not None:
+                            existing["deleted_at"] = deleted_iso
+                            existing["updated_at"] = deleted_iso
+                            existing["api_key_enc"] = ""
+                        else:
+                            name = _as_text(item.get("name"), "name", max_len=120)
+                            if name:
+                                existing["name"] = name
+                            api_type = _as_text(item.get("api_type"), "api_type", max_len=32)
+                            if api_type in API_TYPES:
+                                existing["api_type"] = api_type
+                            base_url = _as_text(item.get("base_url"), "base_url", max_len=400)
+                            if URL_RE.match(base_url):
+                                existing["base_url"] = base_url
+                            if "enabled" in item:
+                                existing["enabled"] = _as_bool(item.get("enabled"), True)
+                            existing["deleted_at"] = None
+                            existing["updated_at"] = updated_iso
+                            if clean_key:
+                                existing["api_key_enc"] = self._vault.encrypt(clean_key)
+                        changed = True
+                    elif clean_key and not existing.get("deleted_at"):
+                        current_plain = self._vault.decrypt(existing.get("api_key_enc")) or ""
+                        if not current_plain and not resolve_env_secret(existing.get("api_key_env")):
+                            existing["api_key_enc"] = self._vault.encrypt(clean_key)
+                            changed = True
+
+            for item in raw_models:
+                if not isinstance(item, dict):
+                    continue
+                mid = _as_text(item.get("id"), "id", max_len=64)
+                pid = _as_text(item.get("provider_id"), "provider_id", max_len=64)
+                if not mid or not MODEL_ROW_ID_RE.match(mid) or not pid:
+                    continue
+                if pid not in providers_by_id:
+                    continue
+                incoming_ts = _parse_ts_ms(item.get("updated_at"))
+                deleted_ts = _parse_ts_ms(item.get("deleted_at"))
+                deleted_iso = _ts_ms_to_iso(deleted_ts) if deleted_ts > 0 else None
+                updated_iso = _ts_ms_to_iso(incoming_ts)
+
+                existing_model = models_by_id.get(mid)
+                if existing_model is None:
+                    if deleted_iso is not None:
+                        m_record: Dict[str, Any] = {
+                            "id": mid,
+                            "provider_id": pid,
+                            "model_id": _as_text(item.get("model_id"), "model_id", max_len=200) or mid,
+                            "display_name": _as_text(item.get("display_name"), "display_name", max_len=160) or mid,
+                            "input_cost_per_million": 0.0,
+                            "output_cost_per_million": 0.0,
+                            "cache_read_cost_per_million": 0.0,
+                            "context_window": 0,
+                            "reasoning_efforts": [],
+                            "enabled": False,
+                            "tags": [],
+                            "source": "mobile",
+                            "deleted_at": deleted_iso,
+                            "created_at": updated_iso,
+                            "updated_at": deleted_iso,
+                        }
+                        self._data["models"].append(m_record)
+                        models_by_id[mid] = m_record
+                        changed = True
+                        continue
+
+                    model_id = _as_text(item.get("model_id"), "model_id", max_len=200)
+                    if not model_id:
+                        continue
+                    display_name = _as_text(item.get("display_name"), "display_name", max_len=160) or model_id
+                    ctx = int(item.get("context_window") or 0) if str(item.get("context_window") or "0").isdigit() else 0
+                    m_record = {
+                        "id": mid,
+                        "provider_id": pid,
+                        "model_id": model_id,
+                        "display_name": display_name,
+                        "input_cost_per_million": max(0.0, float(item.get("input_cost_per_million") or 0.0)),
+                        "output_cost_per_million": max(0.0, float(item.get("output_cost_per_million") or 0.0)),
+                        "cache_read_cost_per_million": max(0.0, float(item.get("cache_read_cost_per_million") or 0.0)),
+                        "context_window": max(0, ctx),
+                        "reasoning_efforts": [
+                            str(e).strip().lower()
+                            for e in (item.get("reasoning_efforts") or [])
+                            if str(e).strip().lower() in REASONING_EFFORTS
+                        ],
+                        "enabled": _as_bool(item.get("enabled"), True),
+                        "tags": [],
+                        "source": "mobile",
+                        "deleted_at": None,
+                        "created_at": updated_iso,
+                        "updated_at": updated_iso,
+                    }
+                    self._data["models"].append(m_record)
+                    models_by_id[mid] = m_record
+                    changed = True
+                else:
+                    existing_ts = _parse_ts_ms(existing_model.get("updated_at"))
+                    if incoming_ts > existing_ts:
+                        if deleted_iso is not None:
+                            existing_model["deleted_at"] = deleted_iso
+                            existing_model["updated_at"] = deleted_iso
+                        else:
+                            existing_model["provider_id"] = pid
+                            model_id = _as_text(item.get("model_id"), "model_id", max_len=200)
+                            if model_id:
+                                existing_model["model_id"] = model_id
+                            display_name = _as_text(item.get("display_name"), "display_name", max_len=160)
+                            if display_name:
+                                existing_model["display_name"] = display_name
+                            if "enabled" in item:
+                                existing_model["enabled"] = _as_bool(item.get("enabled"), True)
+                            if "context_window" in item and isinstance(item.get("context_window"), (int, float)):
+                                existing_model["context_window"] = max(0, int(item["context_window"]))
+                            for cost_field in (
+                                "input_cost_per_million",
+                                "output_cost_per_million",
+                                "cache_read_cost_per_million",
+                            ):
+                                if cost_field in item and isinstance(item.get(cost_field), (int, float)):
+                                    existing_model[cost_field] = max(0.0, float(item[cost_field]))
+                            existing_model["deleted_at"] = None
+                            existing_model["updated_at"] = updated_iso
+                        changed = True
+
+            self._data["last_sync_at"] = synced_at
+            if changed:
+                self._bump_version()
+            self._persist()
+
+            out_providers: List[Dict[str, Any]] = []
+            for p in self._data["providers"]:
+                is_deleted = bool(p.get("deleted_at"))
+                plain = "" if is_deleted else (
+                    self._vault.decrypt(p.get("api_key_enc"))
+                    or resolve_env_secret(p.get("api_key_env"))
+                    or ""
+                )
+                entry = {
+                    "id": p.get("id"),
+                    "name": p.get("name"),
+                    "api_type": p.get("api_type"),
+                    "base_url": p.get("base_url"),
+                    "enabled": bool(p.get("enabled", True)),
+                    "cost_multiplier": float(p.get("cost_multiplier") or 1.0),
+                    "has_api_key": bool(plain),
+                    "api_key_masked": mask_secret(plain) if plain else "",
+                    "source": p.get("source") or "desktop",
+                    "deleted_at": p.get("deleted_at"),
+                    "updated_at": p.get("updated_at"),
+                }
+                if plain:
+                    entry["api_key"] = plain
+                out_providers.append(entry)
+
+            out_models = [
+                {
+                    **self._public_model(m),
+                    "deleted_at": m.get("deleted_at"),
+                }
+                for m in self._data["models"]
+            ]
+
+            return {
+                "version": int(self._data.get("version") or 1),
+                "synced_at": synced_at,
+                "providers": out_providers,
+                "models": out_models,
+            }
 
     # ------------------------------------------------------------------- resolve
     def resolve_api_key(self, provider_id: str) -> Optional[str]:
@@ -490,7 +854,7 @@ class ModelRegistry:
         out: Dict[str, str] = {}
         with self._lock:
             for provider in self._data.get("providers", []):
-                if not provider.get("enabled", True):
+                if provider.get("deleted_at") or not provider.get("enabled", True):
                     continue
                 secret = self._vault.decrypt(provider.get("api_key_enc")) or resolve_env_secret(
                     provider.get("api_key_env")
@@ -512,6 +876,6 @@ class ModelRegistry:
     def audit_snapshot(self) -> Dict[str, Any]:
         with self._lock:
             return {
-                "providers": len(self._data["providers"]),
-                "models": len(self._data["models"]),
+                "providers": sum(1 for p in self._data["providers"] if not p.get("deleted_at")),
+                "models": sum(1 for m in self._data["models"] if not m.get("deleted_at")),
             }

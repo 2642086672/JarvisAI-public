@@ -94,4 +94,25 @@ def delete_model(request: Request, model_row_id: str) -> Dict[str, Any]:
     return result
 
 
+@router.post("/models/device-sync")
+def device_sync_models(request: Request, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Tier-2 bidirectional provider/model sync for a paired mobile device.
+
+    Audit logs only record aggregate counts and version; API keys never appear
+    in logs or console responses.
+    """
+    app = _desktop(request)
+    body = payload or {}
+    result = app.models.device_sync(body)
+    app.audit.append(
+        "models.device_sync",
+        providers_in=len(body.get("providers") or []) if isinstance(body, dict) else 0,
+        models_in=len(body.get("models") or []) if isinstance(body, dict) else 0,
+        providers_out=len(result.get("providers") or []),
+        models_out=len(result.get("models") or []),
+        version=result.get("version"),
+    )
+    return result
+
+
 __all__ = ["router", "Optional"]

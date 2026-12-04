@@ -423,3 +423,26 @@ def test_http_audit_is_redacted(jme_client: TestClient, auth_headers) -> None:
     blob = json.dumps(entries, ensure_ascii=False)
     assert "正文不应该出现在审计里" not in blob
     assert "content_length" in blob
+
+
+def test_http_jkg_overview_graceful_and_counts(
+    jme_client: TestClient, auth_headers
+) -> None:
+    assert jme_client.get("/api/v1/jme/jkg/overview").status_code == 401
+
+    jme_client.post(
+        "/api/v1/jme/memories",
+        headers=auth_headers,
+        json={"content": "用于图谱概览测试的记忆", "memory_type": "SEMANTIC"},
+    )
+    overview = jme_client.get(
+        "/api/v1/jme/jkg/overview", headers=auth_headers
+    ).json()
+    assert overview["enabled"] is True
+    assert overview["state"] == "ready"
+    assert overview["status"] == "not_extracted"
+    assert overview["node_count"] == 0
+    assert overview["edge_count"] == 0
+    assert overview["memory_count"] == 1
+    assert overview["active_memory_count"] == 1
+    assert overview["updated_at"] is not None

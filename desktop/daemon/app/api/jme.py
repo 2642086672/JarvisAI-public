@@ -166,4 +166,10 @@ def jme_audit(request: Request, limit: int = Query(default=50)) -> Dict[str, Any
     return {"entries": _store(request).recent_audit(limit=limit)}
 
 
+@router.get("/jme/jkg/overview")
+def jme_jkg_overview(request: Request) -> Dict[str, Any]:
+    """Read-only JKG overview derived from the embedded desktop store."""
+    return _store(request).jkg_overview()
+
+
 __all__ = ["router", "console_router", "MAX_LIMIT"]

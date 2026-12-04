@@ -68,6 +68,15 @@ class DesktopApp:
         from . import __version__
 
         apps = self.registry.discover()
+        try:
+            jme_status = self.jme_store.status()
+            jme_connected = bool(jme_status.get("connected", False))
+            jme_backend = str(jme_status.get("backend") or "embedded")
+            jme_memory_count = int(jme_status.get("memory_count") or 0)
+        except Exception:
+            jme_connected = False
+            jme_backend = "embedded"
+            jme_memory_count = 0
         return {
             "status": "ok",
             "version": __version__,
@@ -76,7 +85,9 @@ class DesktopApp:
             "runtime": runtime_info(),
             "node_id": self.store.config.node_id,
             "device_name": self.store.config.device_name,
-            "jme_connected": bool(self.jme.ping()),
+            "jme_connected": jme_connected,
+            "jme_backend": jme_backend,
+            "jme_memory_count": jme_memory_count,
             "cc_switch_available": self.cc_switch_available(),
             "paired_devices": self.paired_device_count(),
             "detected_apps": [

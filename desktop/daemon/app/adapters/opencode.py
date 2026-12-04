@@ -18,6 +18,7 @@ from typing import List, Optional, Tuple
 from .base import BaseAdapter, RunOptions, resolve_executable
 
 _VERSION_NUM_RE = re.compile(r"\d+")
+_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 
 def _version_sort_key(path: str) -> Tuple[int, ...]:
@@ -57,6 +58,7 @@ class OpencodeAdapter(BaseAdapter):
     binary_names = ("opencode", "opencode-cli")
     version_args = ("--version",)
     notes = "opencode run <message…>，在本机会话内以非交互方式执行"
+    supports_resume = True
 
     def resolve_binary(self) -> Optional[str]:
         return _macos_desktop_opencode_cli() or resolve_executable(self.binary_names)
@@ -66,5 +68,8 @@ class OpencodeAdapter(BaseAdapter):
         model = self._validated_model(options)
         if model:
             argv += ["--model", model]
+        native_id = (options.extra or {}).get("native_session_id")
+        if isinstance(native_id, str) and _SESSION_ID_RE.match(native_id.strip()):
+            argv += ["--session", native_id.strip()]
         argv.append(prompt)
         return argv

@@ -21,6 +21,8 @@ export interface Health {
   node_id: string;
   device_name: string;
   jme_connected: boolean;
+  jme_backend?: string;
+  jme_memory_count?: number;
   cc_switch_available: boolean;
   detected_apps: DetectedApp[];
   listen: { host: string; port: number };
@@ -87,6 +89,42 @@ export interface MemoryList {
   page: number;
   page_size: number;
   query: string;
+}
+
+export interface EmbeddedJmeStatus {
+  mode: string;
+  connected: boolean;
+  backend: string;
+  db_path: string;
+  schema_version: number;
+  fts: string;
+  memory_count: number;
+  active_count: number;
+  last_sync_at: string | null;
+  pendingSyncCount: number;
+  memoryCount: number;
+}
+
+export interface EmbeddedJmeList {
+  data: MemoryItem[];
+  meta: { limit: number; offset: number; total: number };
+}
+
+export interface EmbeddedJmeImportReport {
+  source: string;
+  fts: string;
+  dry_run?: boolean;
+  scanned: number;
+  inserted: number;
+  updated: number;
+  unchanged: number;
+  skipped: number;
+  source_stats?: {
+    readable: boolean;
+    reason?: string;
+    total?: number;
+    jme_schema_v6?: boolean | null;
+  };
 }
 
 export interface CostTotals {
@@ -235,6 +273,7 @@ export interface ModelEntry {
   reasoning_efforts: string[];
   enabled: boolean;
   tags: string[];
+  source?: string;
   created_at: string;
   updated_at: string;
 }
@@ -249,6 +288,7 @@ export interface Provider {
   api_key_masked: string;
   enabled: boolean;
   cost_multiplier: number;
+  source?: string;
   created_at: string;
   updated_at: string;
   models: ModelEntry[];
@@ -256,6 +296,8 @@ export interface Provider {
 
 export interface ProviderList {
   schema_version: number;
+  version?: number;
+  last_sync_at?: string | null;
   provider_count: number;
   model_count: number;
   providers: Provider[];
@@ -483,6 +525,9 @@ export interface RemoteProject {
   available_agents: string[];
   runnable: boolean;
   last_session_id: string | null;
+  source?: "workspace" | "discovered";
+  source_agents?: string[];
+  last_active_at?: string | null;
   active_runs?: RunSnapshot[];
   sessions?: SessionSummary[];
 }
