@@ -151,6 +151,7 @@ const THEME_PREFERENCE_KEY = 'ui.theme_preference';
 const THEME_PREFERENCE_VALUES = ['system', 'light', 'dark'] as const;
 /** JME-MEMORY-OVERVIEW-01：本地整理摘要缓存（派生数据，不含记忆原文）。 */
 const LOCAL_OVERVIEW_KEY = 'jme.overview.local_ai.v1';
+const MODEL_SYNC_STATE_KEY = 'models.sync.state.v1';
 
 const JME_EXTRACTION_MODES: readonly JmeExtractionMode[] = ['local', 'llm', 'auto'];
 
@@ -380,9 +381,13 @@ export class SqliteProviderRepository implements ProviderRepository {
 
   async createProvider(input: NewProviderInput): Promise<ProviderConfig> {
     const now = Date.now();
-    const id = `prv_${now.toString(36)}_${Math.floor(Math.random() * 0xffff)
-      .toString(16)
-      .padStart(4, '0')}`;
+    const updatedAt = input.updatedAt && input.updatedAt > 0 ? input.updatedAt : now;
+    const id =
+      input.id && input.id.trim().length > 0
+        ? input.id.trim()
+        : `prv_${now.toString(36)}_${Math.floor(Math.random() * 0xffff)
+            .toString(16)
+            .padStart(4, '0')}`;
     await this.db.runAsync(
       `INSERT INTO providers
         (id, name, vendor_preset, protocol, base_url, chat_completions_path,
@@ -405,7 +410,7 @@ export class SqliteProviderRepository implements ProviderRepository {
         input.serviceType ?? 'pay_as_you_go',
         input.presetKey ?? null,
         now,
-        now,
+        updatedAt,
       ],
     );
     const created = await this.getProvider(id);
@@ -416,7 +421,8 @@ export class SqliteProviderRepository implements ProviderRepository {
   }
 
   async updateProvider(input: ProviderUpdateInput): Promise<void> {
-    const now = Date.now();
+    const now =
+      input.updatedAt && input.updatedAt > 0 ? input.updatedAt : Date.now();
     await this.db.runAsync(
       `UPDATE providers
        SET name = ?, vendor_preset = ?, base_url = ?,
@@ -486,9 +492,13 @@ export class SqliteProviderRepository implements ProviderRepository {
 
   async createModel(input: NewModelInput): Promise<ModelConfig> {
     const now = Date.now();
-    const id = `mdl_${now.toString(36)}_${Math.floor(Math.random() * 0xffff)
-      .toString(16)
-      .padStart(4, '0')}`;
+    const updatedAt = input.updatedAt && input.updatedAt > 0 ? input.updatedAt : now;
+    const id =
+      input.id && input.id.trim().length > 0
+        ? input.id.trim()
+        : `mdl_${now.toString(36)}_${Math.floor(Math.random() * 0xffff)
+            .toString(16)
+            .padStart(4, '0')}`;
     await this.db.runAsync(
       `INSERT INTO models
         (id, provider_id, api_model_id, display_name, role_tag, enabled,
@@ -539,7 +549,7 @@ export class SqliteProviderRepository implements ProviderRepository {
         input.firstReplyDelayMs,
         input.idleTimeoutMs,
         now,
-        now,
+        updatedAt,
       ],
     );
     const created = await this.getModel(id);
@@ -549,7 +559,14 @@ export class SqliteProviderRepository implements ProviderRepository {
     return created;
   }
 
-  async updateModel(model: ModelConfig): Promise<void> {
+  async updateModel(
+    model: ModelConfig,
+    updatedAtOverride?: number,
+  ): Promise<void> {
+    const nextUpdatedAt =
+      updatedAtOverride && updatedAtOverride > 0
+        ? updatedAtOverride
+        : Date.now();
     await this.db.runAsync(
       `UPDATE models
        SET api_model_id = ?, display_name = ?, role_tag = ?, enabled = ?,
@@ -587,7 +604,7 @@ export class SqliteProviderRepository implements ProviderRepository {
         model.metadataNote,
         model.firstReplyDelayMs,
         model.idleTimeoutMs,
-        Date.now(),
+        nextUpdatedAt,
         model.id,
       ],
     );
@@ -880,6 +897,14 @@ export class SqliteProviderRepository implements ProviderRepository {
 
   async setLocalOverviewState(value: string): Promise<void> {
     await this.writeSetting(LOCAL_OVERVIEW_KEY, value, 'json');
+  }
+
+  async getModelSyncState(): Promise<string | null> {
+    return this.readSetting(MODEL_SYNC_STATE_KEY);
+  }
+
+  async setModelSyncState(value: string): Promise<void> {
+    await this.writeSetting(MODEL_SYNC_STATE_KEY, value, 'json');
   }
 }
 

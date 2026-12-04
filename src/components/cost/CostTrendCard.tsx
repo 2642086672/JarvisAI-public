@@ -1,10 +1,10 @@
-import { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Card, SegmentedControl } from '@/components/ui';
 import type { SegmentedControlOption } from '@/components/ui/SegmentedControl';
 import { radii, spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
-import { formatMicroCny } from '@/utils/format';
+import { formatMicroCny, formatTokenCount } from '@/utils/format';
 
 /**
  * 成本趋势卡片（COST-CCSWITCH-01）。
@@ -14,7 +14,7 @@ import { formatMicroCny } from '@/utils/format';
  * 视觉沿用 COST-UI-01 的竖柱：88px 轨道 + 品牌色柱 + 日期标签。
  */
 
-export type TrendRange = 7 | 30;
+export type TrendRange = 1 | 7 | 30 | 'custom';
 
 export type CostTrendPoint = {
   /** 稳定 key（本地日期，YYYY-MM-DD）。 */
@@ -22,19 +22,32 @@ export type CostTrendPoint = {
   /** 轴标签（MM-DD）。 */
   label: string;
   costMicroCny: number;
+  tokens?: number;
 };
 
-type TrendRangeValue = '7' | '30';
+export type TrendTokenSummary = {
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+};
+
+type TrendRangeValue = '1' | '7' | '30' | 'custom';
 
 const RANGE_OPTIONS: readonly SegmentedControlOption<TrendRangeValue>[] = [
+  { value: '1', label: '当日' },
   { value: '7', label: '7 天' },
   { value: '30', label: '30 天' },
+  { value: 'custom', label: '自定义' },
 ];
 
 type CostTrendCardProps = {
   points: readonly CostTrendPoint[];
   mode: TrendRange;
   onChangeMode: (mode: TrendRange) => void;
+  customStartDate?: string;
+  customEndDate?: string;
+  onApplyCustomRange?: (startDate: string, endDate: string) => void;
+  tokenSummary?: TrendTokenSummary | null;
   title?: string;
   /** 由调用方给出的口径说明，例如「手机端 + 电脑端折算」。 */
   scopeLabel?: string;
@@ -50,6 +63,10 @@ export function CostTrendCard({
   points,
   mode,
   onChangeMode,
+  customStartDate = '',
+  customEndDate = '',
+  onApplyCustomRange,
+  tokenSummary,
   title = '成本趋势',
   scopeLabel,
   emptyDescription,
@@ -57,14 +74,29 @@ export function CostTrendCard({
   testID = 'cost-trend-card',
 }: CostTrendCardProps) {
   const theme = useColorTheme();
+  const [draftStart, setDraftStart] = useState(customStartDate);
+  const [draftEnd, setDraftEnd] = useState(customEndDate);
   const maxCost = useMemo(
     () => points.reduce((max, item) => Math.max(max, item.costMicroCny), 0),
     [points],
   );
   const activeDays = useMemo(
-    () => points.filter((item) => item.costMicroCny > 0).length,
+    () => points.filter((item) => item.costMicroCny > 0 || (item.tokens ?? 0) > 0).length,
     [points],
   );
+  const pointsTotalTokens = useMemo(
+    () => points.reduce((sum, item) => sum + (item.tokens ?? 0), 0),
+    [points],
+  );
+  const totalTokens = tokenSummary ? tokenSummary.totalTokens : pointsTotalTokens;
+  const rangeText =
+    mode === 1
+      ? '当日'
+      : mode === 'custom'
+        ? customStartDate && customEndDate
+          ? `${customStartDate} ~ ${customEndDate}`
+          : '自定义时间'
+        : `近 ${mode} 天`;
   const empty = points.length === 0 || maxCost <= 0;
   const compact = points.length <= MAX_BAR_COUNT;
 
@@ -105,17 +137,77 @@ export function CostTrendCard({
         <View style={styles.headerText}>
           <Text style={[styles.title, { color: theme.colors.text }]}>{title}</Text>
           <Text style={[styles.meta, { color: theme.colors.textTertiary }]}>
-            近 {mode} 天 · {activeDays} 天有流水
+            {rangeText} · {activeDays} 天有流水
             {scopeLabel !== undefined ? ` · ${scopeLabel}` : ''}
+          </Text>
+          <Text style={[styles.tokenMeta, { color: theme.colors.textSecondary }]} testID={`${testID}-tokens`}>
+            使用 Token：{formatTokenCount(totalTokens)}
+            {tokenSummary && (tokenSummary.inputTokens > 0 || tokenSummary.outputTokens > 0)
+              ? `（输入 ${formatTokenCount(tokenSummary.inputTokens)} · 输出 ${formatTokenCount(tokenSummary.outputTokens)}）`
+              : ''}
           </Text>
         </View>
       </View>
 
       <SegmentedControl
-        onChange={(value) => onChangeMode(value === '7' ? 7 : 30)}
+        onChange={(value) => {
+          if (value === '1') {
+            onChangeMode(1);
+          } else if (value === '7') {
+            onChangeMode(7);
+          } else if (value === '30') {
+            onChangeMode(30);
+          } else {
+            onChangeMode('custom');
+          }
+        }}
         options={RANGE_OPTIONS}
-        value={mode === 7 ? '7' : '30'}
+        value={mode === 1 ? '1' : mode === 7 ? '7' : mode === 'custom' ? 'custom' : '30'}
       />
+
+      {mode === 'custom' && onApplyCustomRange !== undefined ? (
+        <View style={styles.customRow}>
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setDraftStart}
+            placeholder="YYYY-MM-DD"
+            placeholderTextColor={theme.colors.textTertiary}
+            style={[
+              styles.dateInput,
+              {
+                borderColor: theme.colors.separator,
+                color: theme.colors.text,
+                backgroundColor: theme.colors.controlBg,
+              },
+            ]}
+            value={draftStart}
+          />
+          <Text style={[styles.axisLabel, { color: theme.colors.textTertiary }]}>~</Text>
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setDraftEnd}
+            placeholder="YYYY-MM-DD"
+            placeholderTextColor={theme.colors.textTertiary}
+            style={[
+              styles.dateInput,
+              {
+                borderColor: theme.colors.separator,
+                color: theme.colors.text,
+                backgroundColor: theme.colors.controlBg,
+              },
+            ]}
+            value={draftEnd}
+          />
+          <Pressable
+            onPress={() => onApplyCustomRange(draftStart.trim(), draftEnd.trim())}
+            style={[styles.applyBtn, { backgroundColor: theme.colors.accent }]}
+          >
+            <Text style={[styles.applyBtnText, { color: theme.colors.userBubbleText }]}>应用</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {empty ? (
         <>
@@ -229,5 +321,34 @@ const styles = StyleSheet.create({
   },
   hint: {
     ...typography.footnote,
+  },
+  tokenMeta: {
+    ...typography.footnote,
+    fontWeight: '600',
+  },
+  customRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  dateInput: {
+    ...typography.caption,
+    borderRadius: radii.small,
+    borderWidth: StyleSheet.hairlineWidth,
+    flex: 1,
+    minHeight: 34,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+  },
+  applyBtn: {
+    alignItems: 'center',
+    borderRadius: radii.small,
+    justifyContent: 'center',
+    minHeight: 34,
+    paddingHorizontal: spacing.md,
+  },
+  applyBtnText: {
+    ...typography.caption,
+    fontWeight: '600',
   },
 });

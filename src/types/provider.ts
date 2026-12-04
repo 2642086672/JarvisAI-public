@@ -131,8 +131,10 @@ export interface PriceEntry {
   createdAt: EpochMs;
 }
 
-/** 新建 Provider 的输入。id/健康状态/时间戳由 Store 生成。 */
+/** 新建 Provider 的输入。id/健康状态/时间戳由 Store 生成，同步时可显式指定。 */
 export interface NewProviderInput {
+  id?: Id;
+  updatedAt?: EpochMs;
   name: string;
   vendorPreset: VendorPreset;
   baseUrl: string;
@@ -148,6 +150,7 @@ export interface NewProviderInput {
 /** Provider 可编辑字段的完整更新。ID 不可变。 */
 export interface ProviderUpdateInput {
   id: Id;
+  updatedAt?: EpochMs;
   name: string;
   vendorPreset: VendorPreset;
   baseUrl: string;
@@ -160,6 +163,8 @@ export interface ProviderUpdateInput {
 }
 
 export interface NewModelInput {
+  id?: Id;
+  updatedAt?: EpochMs;
   providerId: Id;
   apiModelId: string;
   displayName: string;

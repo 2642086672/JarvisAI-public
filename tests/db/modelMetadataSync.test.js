@@ -110,7 +110,8 @@ afterEach(async () => {
 describe('v5 迁移与元数据同步', () => {
   it('schema 版本推进到最新，v4 时代的旧模型/价格在升级时被标记为用户数据', async () => {
     // MCE-01B 后 CURRENT_SCHEMA_VERSION 为 7（v006 → v007）。
-    expect(CURRENT_SCHEMA_VERSION).toBe(7);
+    // V2-UNIFIED 模块 A 追加 v008（项目记忆同步），因此现在是 8。
+    expect(CURRENT_SCHEMA_VERSION).toBe(8);
 
     // 构造一个停在 v4 的库：手工应用 v1..v4，写入旧模型与旧价格，再升级。
     const legacyPath = path.join(directory, 'legacy.db');

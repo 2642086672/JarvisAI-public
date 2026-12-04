@@ -196,6 +196,8 @@ export default function CostScreen() {
   const ccMessage = useCcSwitchCostStore((state) => state.message);
   const ccLastSyncedAt = useCcSwitchCostStore((state) => state.lastSyncedAt);
   const ccDays = useCcSwitchCostStore((state) => state.days);
+  const ccStartDate = useCcSwitchCostStore((state) => state.startDate);
+  const ccEndDate = useCcSwitchCostStore((state) => state.endDate);
   const ccSettings = useCcSwitchCostStore((state) => state.settings);
   const hydrateSettings = useCcSwitchCostStore((state) => state.hydrateSettings);
   const syncCcSwitch = useCcSwitchCostStore((state) => state.sync);
@@ -219,7 +221,15 @@ export default function CostScreen() {
       if (cancelled || scope === 'mobile') {
         return;
       }
-      await syncCcSwitch(CC_SYNC_DAYS);
+      await syncCcSwitch(
+        ccDays || CC_SYNC_DAYS,
+        ccStartDate || ccEndDate
+          ? {
+              ...(ccStartDate ? { startDate: ccStartDate } : {}),
+              ...(ccEndDate ? { endDate: ccEndDate } : {}),
+            }
+          : undefined,
+      );
     })();
     return () => {
       cancelled = true;
@@ -237,7 +247,15 @@ export default function CostScreen() {
     days: ccDays,
     settings: ccSettings,
     onRefresh: () => {
-      void syncCcSwitch(CC_SYNC_DAYS);
+      void syncCcSwitch(
+        ccDays || CC_SYNC_DAYS,
+        ccStartDate || ccEndDate
+          ? {
+              ...(ccStartDate ? { startDate: ccStartDate } : {}),
+              ...(ccEndDate ? { endDate: ccEndDate } : {}),
+            }
+          : undefined,
+      );
     },
     saveSettings: saveCcSwitchSettings,
   };
@@ -358,7 +376,23 @@ function OverviewTab({ snapshot, scope, onChangeScope, cc }: OverviewTabProps) {
           lastSyncedAt={cc.lastSyncedAt}
           message={cc.message}
           onRefresh={cc.onRefresh}
+          rangeLabel={
+            cc.summary?.startDate && cc.summary?.endDate && cc.days !== 1 && cc.days !== 7 && cc.days !== 30
+              ? `${cc.summary.startDate} ~ ${cc.summary.endDate}`
+              : cc.days === 1
+                ? '当日'
+                : `最近 ${cc.days} 天`
+          }
           status={cc.status}
+          totalTokens={
+            ccAvailable && cc.summary !== null
+              ? cc.summary.totals.totalTokens ??
+                cc.summary.totals.inputTokens +
+                  cc.summary.totals.outputTokens +
+                  cc.summary.totals.cacheReadTokens +
+                  cc.summary.totals.cacheCreationTokens
+              : null
+          }
         />
       ) : null}
 
@@ -736,6 +770,22 @@ function PcSummarySection({
   rate: number;
 }) {
   const totals = summary.totals;
+  const totalTokens =
+    totals.totalTokens ??
+    totals.inputTokens +
+      totals.outputTokens +
+      totals.cacheReadTokens +
+      totals.cacheCreationTokens;
+  const rangeLabel =
+    summary.startDate &&
+    summary.endDate &&
+    summary.days !== 1 &&
+    summary.days !== 7 &&
+    summary.days !== 30
+      ? `${summary.startDate} ~ ${summary.endDate}`
+      : summary.days === 1
+        ? '当日'
+        : `近 ${summary.days} 天`;
 
   return (
     <GroupedSection
@@ -745,10 +795,11 @@ function PcSummarySection({
       <Row title="今日" value={formatUsdCny(totals.todayUsd, rate)} valueLines={2} />
       <Row title="本月" value={formatUsdCny(totals.monthUsd, rate)} valueLines={2} />
       <Row
-        title={`近 ${summary.days} 天`}
+        title={rangeLabel}
         value={formatUsdCny(totals.rangeUsd, rate)}
         valueLines={2}
       />
+      <Row title="总 Token" value={formatTokenCount(totalTokens)} />
       <Row title="请求数" value={`${formatTokenCount(totals.requestCount)} 次`} />
       <Row title="输入 Token" value={formatTokenCount(totals.inputTokens)} />
       <Row title="输出 Token" value={formatTokenCount(totals.outputTokens)} />

@@ -9,13 +9,11 @@ import {
   LoadingState,
   Row,
 } from '@/components/ui';
-import { JkgInitializerSection } from '@/features/jkg/JkgInitializerSection';
 import { spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import { useJkgStore, type JkgPhase } from '@/stores/jkgStore';
-import { useJmeStore } from '@/stores/jmeStore';
 import { copyToClipboard } from '@/utils/clipboard';
-import type { JkgInitTaskStatus, JkgStatus } from '@/types/jkg';
+import type { JkgStatus } from '@/types/jkg';
 
 /**
  * 知识图谱（iOS 端）纯概览页（UI-POLISH-02）。
@@ -39,15 +37,6 @@ const ENTITY_ORDER = [
   { key: 'PROJECT', label: '项目' },
   { key: 'EVENT', label: '事件' },
 ] as const;
-
-const INIT_STATUS_LABELS: Record<JkgInitTaskStatus, string> = {
-  PENDING: '等待中',
-  RUNNING: '进行中',
-  PAUSED: '已暂停',
-  COMPLETED: '已完成',
-  FAILED: '失败',
-  CANCELLED: '已取消',
-};
 
 /**
  * 渲染总数：`null` 是「扫描被截断，未知」，不是 0。
@@ -98,31 +87,24 @@ export function JkgWorkspace({ showHeader = false }: JkgWorkspaceProps) {
   const theme = useColorTheme();
   const [syncing, setSyncing] = useState(false);
   const [adminCopied, setAdminCopied] = useState(false);
-  const adminBaseUrl = useJmeStore((state) => state.settings.baseUrl);
-  const hydrateJme = useJmeStore((state) => state.hydrate);
 
   const status = useJkgStore((state) => state.status);
   const overview = useJkgStore((state) => state.overview);
+  const desktopOverview = useJkgStore((state) => state.desktopOverview);
+  const desktopBaseUrl = useJkgStore((state) => state.desktopBaseUrl);
   const summary = useJkgStore((state) => state.summary);
   const summaryError = useJkgStore((state) => state.summaryError);
-  const initTasks = useJkgStore((state) => state.initTasks);
   const loading = useJkgStore((state) => state.loading);
   const error = useJkgStore((state) => state.error);
   const phase = useJkgStore((state) => state.phase);
+  const offline = useJkgStore((state) => state.offline);
 
   const refreshStatus = useJkgStore((state) => state.refreshStatus);
-  const loadOverview = useJkgStore((state) => state.loadOverview);
-  const loadSummary = useJkgStore((state) => state.loadSummary);
-  const loadInitTasks = useJkgStore((state) => state.loadInitTasks);
   const clearError = useJkgStore((state) => state.clearError);
 
   useEffect(() => {
     void refreshStatus();
   }, [refreshStatus]);
-
-  useEffect(() => {
-    void hydrateJme();
-  }, [hydrateJme]);
 
   // 「已复制」反馈自动复位，避免残留误导下次点击。
   useEffect(() => {
@@ -133,15 +115,6 @@ export function JkgWorkspace({ showHeader = false }: JkgWorkspaceProps) {
     return () => clearTimeout(timer);
   }, [adminCopied]);
 
-  useEffect(() => {
-    if (phase !== 'ready') {
-      return;
-    }
-    void loadOverview();
-    void loadSummary();
-    void loadInitTasks({ limit: 1 });
-  }, [phase, loadOverview, loadSummary, loadInitTasks]);
-
   const onRetry = useCallback(() => {
     clearError();
     void refreshStatus();
@@ -150,17 +123,10 @@ export function JkgWorkspace({ showHeader = false }: JkgWorkspaceProps) {
   const onSync = useCallback(async () => {
     setSyncing(true);
     await refreshStatus();
-    if (useJkgStore.getState().phase === 'ready') {
-      await Promise.all([
-        loadOverview(),
-        loadSummary(),
-        loadInitTasks({ limit: 1 }),
-      ]);
-    }
     setSyncing(false);
-  }, [refreshStatus, loadOverview, loadSummary, loadInitTasks]);
+  }, [refreshStatus]);
 
-  const adminUrl = buildJkgAdminUrl(adminBaseUrl);
+  const adminUrl = buildJkgAdminUrl(desktopBaseUrl ?? '');
   const onCopyAdminUrl = useCallback(async () => {
     const copied = await copyToClipboard(adminUrl);
     if (copied) {
@@ -173,7 +139,6 @@ export function JkgWorkspace({ showHeader = false }: JkgWorkspaceProps) {
     overview !== null &&
     overview.counts.nodes === 0 &&
     overview.counts.edges === 0;
-  const latestTask = initTasks[0] ?? null;
 
   return (
     <ScrollView
@@ -209,10 +174,10 @@ export function JkgWorkspace({ showHeader = false }: JkgWorkspaceProps) {
           />
           <Card style={styles.noteCard} testID="jkg-admin-card">
             <Text style={[styles.cardTitle, { color: theme.colors.text }]}>
-              电脑浏览器管理台
+              电脑端管理台
             </Text>
             <Text style={[styles.body, { color: theme.colors.textSecondary }]}>
-              在电脑浏览器打开并输入本机 JME Token，修改结果实时同步到手机端。
+              数据来自已配对的电脑端内嵌记忆库，完整图谱管理请在电脑端操作。
             </Text>
             <View style={styles.adminRow}>
               <Text
@@ -231,7 +196,6 @@ export function JkgWorkspace({ showHeader = false }: JkgWorkspaceProps) {
               />
             </View>
           </Card>
-          <JkgInitializerSection />
         </>
       ) : null}
     </ScrollView>
@@ -240,6 +204,24 @@ export function JkgWorkspace({ showHeader = false }: JkgWorkspaceProps) {
   function renderState() {
     if (loading && status === null) {
       return <LoadingState label="正在读取知识图谱状态…" />;
+    }
+    if (offline) {
+      return (
+        <View>
+          <Banner
+            actionLabel="重新连接"
+            message="离线模式：连接电脑后可查看知识图谱概览"
+            onAction={onRetry}
+            title="离线模式"
+            variant="info"
+          />
+          <EmptyState
+            description="当前未连接电脑端或电脑端暂不可达，请在设置中配对并连接电脑后查看知识图谱概览。"
+            icon="desktopcomputer"
+            title="连接电脑后查看"
+          />
+        </View>
+      );
     }
     if (phase === 'idle') {
       return <LoadingState label="正在读取知识图谱状态…" />;
@@ -315,24 +297,18 @@ export function JkgWorkspace({ showHeader = false }: JkgWorkspaceProps) {
       return null;
     }
     return (
-      <GroupedSection
-        footer={
-          overview.truncated
-            ? '有效 / 无效关系只统计最近扫描的范围，并非全表。'
-            : undefined
-        }
-        title="概览"
-      >
-        {overview.truncated ? (
-          <Banner
-            message={`关系有效性只统计了最近扫描的 ${overview.scannedEdges} 条关系，全表有效性未知。`}
-            title="统计范围有限"
-            variant="warning"
-          />
-        ) : null}
+      <GroupedSection title="概览">
         {summaryError !== null ? (
           <Banner message={summaryError} title="计数读取失败" variant="warning" />
         ) : null}
+        <Row
+          title="记忆总数"
+          value={String(desktopOverview?.memoryCount ?? 0)}
+        />
+        <Row
+          title="活跃记忆"
+          value={String(desktopOverview?.activeMemoryCount ?? 0)}
+        />
         <Row
           title="节点（ACTIVE）"
           value={formatTotal(summary?.activeNodes ?? null)}
@@ -342,16 +318,6 @@ export function JkgWorkspace({ showHeader = false }: JkgWorkspaceProps) {
           value={formatTotal(summary?.activeEdges ?? null)}
         />
         <Row title="来源" value={String(overview.counts.sources)} />
-        <Row
-          subtitle="已失效的来源记录数"
-          title="失效来源"
-          value={String(overview.counts.invalidatedSources)}
-        />
-        <Row
-          subtitle={overview.truncated ? '同上，非全表' : undefined}
-          title="无效关系（扫描范围内）"
-          value={String(overview.invalidEdges)}
-        />
       </GroupedSection>
     );
   }
@@ -374,22 +340,17 @@ export function JkgWorkspace({ showHeader = false }: JkgWorkspaceProps) {
   }
 
   function renderLastSync() {
+    const graphStatusLabel =
+      desktopOverview?.status === 'ready' ? '图谱已提取' : '尚未启用图谱抽取';
     return (
       <GroupedSection
-        footer="显示最近一次历史建图任务的状态；没有任务时显示「尚未建图」。"
-        title="最近同步"
+        footer="显示电脑端内嵌记忆库的图谱状态与最近更新时间。"
+        title="图谱状态"
       >
+        <Row title="抽取状态" value={graphStatusLabel} />
         <Row
-          title="状态"
-          value={
-            latestTask !== null
-              ? INIT_STATUS_LABELS[latestTask.status]
-              : '尚未建图'
-          }
-        />
-        <Row
-          title="更新时间"
-          value={formatTimestamp(latestTask?.updatedAt ?? null)}
+          title="最近更新"
+          value={formatTimestamp(desktopOverview?.updatedAt ?? null)}
         />
       </GroupedSection>
     );

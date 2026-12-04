@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jarvis Desktop</title>
+    <!--
+      引导页（窗口的初始内容）。
+
+      主窗口最终显示的是核心自己托管的控制台（http://127.0.0.1:<port>/）。这一页只负责
+      「核心起来之前」的那几秒：通过 IPC 调用 core_status（Rust 侧做真实的健康探测），
+      健康后 location.replace 过去。
+
+      为什么走 IPC 而不是自己 fetch：本页的 origin 是 Tauri 的内部地址，向 127.0.0.1
+      发请求是跨源的，会被 CORS 拦掉。给核心放开 CORS 等于让任意网页都能读这个本地
+      服务；IPC 不涉及 origin，也不需要放开任何东西。
+
+      为什么零外部依赖：核心没起来时这一页必须仍然能画出来，并把话说清楚。整个文件
+      只有一个内联脚本，没有字体、图片或别的脚本。
+    -->
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        background: #121322;
+        color: #c8c8d4;
+        font:
+          14px/1.7 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          "Microsoft YaHei",
+          sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .card {
+        text-align: center;
+        max-width: 460px;
+        padding: 24px;
+      }
+      .title {
+        font-size: 20px;
+        color: #fff;
+        margin-bottom: 10px;
+        letter-spacing: 0.02em;
+      }
+      .hint {
+        min-height: 3.4em;
+      }
+      .detail {
+        margin-top: 14px;
+        font-size: 12px;
+        color: #6d6d82;
+        word-break: break-all;
+      }
+      .dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        margin-right: 7px;
+        border-radius: 50%;
+        background: #ffb054;
+        vertical-align: middle;
+      }
+      /* 三种状态：忙碌（脉动）、暂停（灰）、失败（红）。 */
+      .busy .dot {
+        animation: pulse 1.4s ease-in-out infinite;
+      }
+      .paused .dot {
+        background: #7d7d92;
+      }
+      .failed .dot {
+        background: #ff6b6b;
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 0.25;
+        }
+        50% {
+          opacity: 1;
+        }
+      }
+      /* 用户关掉动效偏好时别再闪，这也是一处无障碍要求。 */
+      @media (prefers-reduced-motion: reduce) {
+        .busy .dot {
+          animation: none;
+          opacity: 1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card busy" id="card">
+      <div class="title">Jarvis Desktop</div>
+      <div class="hint" id="hint"></div>
+      <div class="detail" id="detail"></div>
+    </div>
+    <script>
+      (function () {
+        var MAX_ATTEMPTS = 90; // 90 × 1 秒：覆盖首次启动的解压、杀软扫描等慢场景
+        var INTERVAL_MS = 1000;
+        // 暂停时也要继续轮询：用户在托盘点「恢复服务」后，本页要能自己进入控制台。
+        var PAUSED_POLL_MS = 1500;
+        // 放弃显示后仍低频轮询，理由同上：核心稍后被恢复时应能自动进入。
+        var GIVE_UP_POLL_MS = 3000;
+
+        var attempts = 0;
+        var card = document.getElementById("card");
+        var hint = document.getElementById("hint");
+        var detail = document.getElementById("detail");
+
+        function show(tone, text, extra) {
+          card.className = "card " + tone;
+          hint.textContent = "";
+          var dot = document.createElement("span");
+          dot.className = "dot";
+          hint.appendChild(dot);
+          hint.appendChild(document.createTextNode(text));
+          detail.textContent = extra || "";
+        }
+
+        function invoke(command) {
+          // withGlobalTauri 打开后命令挂在 window.__TAURI__.core.invoke 上；
+          // 万一缺失，要变成一次可捕获的失败，而不是同步抛错打断轮询。
+          try {
+            return window.__TAURI__.core.invoke(command);
+          } catch (error) {
+            return Promise.reject(error);
+          }
+        }
+
+        function later(ms) {
+          setTimeout(tick, ms);
+        }
+
+        function tick() {
+          invoke("core_status").then(
+            function (status) {
+              if (status.healthy) {
+                // replace 而不是 assign：等待页不该留在历史里，
+                // 否则用户点后退会掉回一张「正在启动」的死页面。
+                window.location.replace(status.console_url);
+                return;
+              }
+              if (status.paused) {
+                // 暂停是用户主动要的状态，不是故障：不计次数，也不自动恢复。
+                show(
+                  "paused",
+                  "服务已暂停。",
+                  "可在托盘菜单选择「恢复服务」继续使用。",
+                );
+                later(PAUSED_POLL_MS);
+                return;
+              }
+              attempts++;
+              if (attempts > MAX_ATTEMPTS) {
+                show(
+                  "failed",
+                  "内置核心没有应答。",
+                  "可在托盘菜单选择「恢复服务」，或查看日志定位原因。",
+                );
+                later(GIVE_UP_POLL_MS);
+                return;
+              }
+              show("busy", "正在启动本地核心…（" + attempts + " 秒）", "");
+              later(INTERVAL_MS);
+            },
+            function (error) {
+              show(
+                "failed",
+                "无法查询核心状态。",
+                "外壳与页面之间的通信失败（" +
+                  String(error) +
+                  "）。可在托盘菜单选择「恢复服务」，或查看日志。",
+              );
+              later(GIVE_UP_POLL_MS);
+            },
+          );
+        }
+
+        show("busy", "正在启动本地核心…", "");
+        tick();
+      })();
+    </script>
+  </body>
+</html>

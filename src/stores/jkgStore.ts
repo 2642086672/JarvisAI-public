@@ -13,8 +13,13 @@ import type {
   JkgPageMeta,
   JkgStatus,
 } from '@/types/jkg';
-import { JkgClient, JkgClientError } from '@/services/jkg/jkgClient';
+import {
+  JkgClient,
+  JkgClientError,
+  type JkgDesktopOverview,
+} from '@/services/jkg/jkgClient';
 import { initializeJmeRuntime } from '@/services/jme/jmeProvider';
+import { getDesktopLinkStore } from '@/services/security/apiKeyStore';
 import { logger } from '@/utils/logger';
 
 /**
@@ -67,6 +72,9 @@ export interface JkgGraphSummary {
 type JkgStore = {
   status: JkgStatus | null;
   overview: JkgOverview | null;
+  desktopOverview: JkgDesktopOverview | null;
+  desktopBaseUrl: string | null;
+  offline: boolean;
   nodes: readonly JkgNode[];
   nodeTotal: number | null;
   nodeMeta: JkgPageMeta | null;
@@ -131,6 +139,9 @@ const INITIAL_QUERY = {
 const INITIAL_DATA = {
   status: null as JkgStatus | null,
   overview: null as JkgOverview | null,
+  desktopOverview: null as JkgDesktopOverview | null,
+  desktopBaseUrl: null as string | null,
+  offline: false,
   nodes: [] as readonly JkgNode[],
   nodeTotal: null as number | null,
   nodeMeta: null as JkgPageMeta | null,
@@ -289,7 +300,7 @@ function describeError(error: unknown): string {
       case 'timeout':
         return 'JKG 请求超时，请稍后重试。';
       case 'network':
-        return '无法连接 JKG 后端，请检查 JME 服务地址或网络。';
+        return '桌面端暂不可达，请确认电脑端服务运行中。';
       case 'missing_token':
         return '缺少 JME API Token，请先在设置中填写。';
       case 'invalid_url':
@@ -314,6 +325,7 @@ function describeError(error: unknown): string {
 function clearedData(): Partial<JkgStore> {
   return {
     overview: null,
+    desktopOverview: null,
     nodes: [],
     nodeTotal: null,
     nodeMeta: null,
@@ -338,39 +350,131 @@ export const useJkgStore = create<JkgStore>((set, get) => ({
     nodesRequest += 1;
     edgesRequest += 1;
     detailRequest += 1;
-    set({ loading: true, error: null });
+    set({ loading: true, error: null, offline: false });
     try {
-      const { client, token } = await connect();
-      const status = await client.getStatus(token);
+      const link = await getDesktopLinkStore()
+        .then((store) => store.readLink())
+        .catch(() => null);
       if (requestId !== statusRequest) {
         return;
       }
-      if (status.state !== 'ready') {
-        // 关键分支：不可用时绝不发数据请求，也绝不留旧数据。
+      if (link === null) {
         set({
-          status,
-          phase: status.state,
+          status: null,
+          desktopBaseUrl: null,
+          offline: true,
+          phase: 'idle',
           loading: false,
           error: null,
           ...clearedData(),
         });
         return;
       }
-      set({ status, phase: 'ready', loading: false, error: null });
+      const client = new JkgClient({
+        baseUrl: link.baseUrl,
+        timeoutMs: 8000,
+      });
+      const desktopOverview = await client.getDesktopOverview(link.deviceToken);
+      if (requestId !== statusRequest) {
+        return;
+      }
+      if (!desktopOverview.enabled || desktopOverview.state !== 'ready') {
+        const nextPhase: JkgPhase =
+          desktopOverview.state === 'schema_not_ready'
+            ? 'schema_not_ready'
+            : 'disabled';
+        set({
+          status: {
+            enabled: desktopOverview.enabled,
+            enabledSource: 'desktop_embedded',
+            usable: false,
+            schemaReady: desktopOverview.state !== 'schema_not_ready',
+            missingTables: [],
+            presentTables: [],
+            schemaVersionExpected: 1,
+            pageSize: 20,
+            maxPageSize: 100,
+            maxScan: 1000,
+            state: desktopOverview.state,
+          },
+          desktopBaseUrl: link.baseUrl,
+          offline: false,
+          phase: nextPhase,
+          loading: false,
+          error: null,
+          ...clearedData(),
+        });
+        return;
+      }
+      set({
+        status: {
+          enabled: true,
+          enabledSource: 'desktop_embedded',
+          usable: true,
+          schemaReady: true,
+          missingTables: [],
+          presentTables: [],
+          schemaVersionExpected: 1,
+          pageSize: 20,
+          maxPageSize: 100,
+          maxScan: 1000,
+          state: 'ready',
+        },
+        desktopOverview,
+        desktopBaseUrl: link.baseUrl,
+        offline: false,
+        overview: {
+          counts: {
+            nodes: desktopOverview.nodeCount,
+            edges: desktopOverview.edgeCount,
+            sources: desktopOverview.sourceCount,
+            invalidatedSources: 0,
+          },
+          validEdges: desktopOverview.edgeCount,
+          invalidEdges: 0,
+          scannedEdges: desktopOverview.edgeCount,
+          truncated: false,
+          orphanEdges: [],
+        },
+        summary: {
+          activeNodes: desktopOverview.nodeCount,
+          activeEdges: desktopOverview.edgeCount,
+          entityCounts: desktopOverview.entityCounts,
+        },
+        phase: 'ready',
+        loading: false,
+        error: null,
+      });
     } catch (error) {
       if (requestId !== statusRequest) {
         return;
       }
-      logger.warn('JKG status load failed');
-      // JME 本身未启用时不是「读取失败」，而是「功能关闭」。两者对用户
-      // 意味着完全不同的下一步，不能合并成同一个错误态。
-      const phase: JkgPhase =
-        error instanceof JkgRuntimeConfigError ? 'disabled' : 'error';
+      logger.warn('JKG desktop overview load failed');
+      if (
+        error instanceof JkgClientError &&
+        (error.code === 'network' || error.code === 'timeout')
+      ) {
+        set({
+          status: null,
+          offline: true,
+          phase: 'idle',
+          loading: false,
+          error: null,
+          ...clearedData(),
+        });
+        return;
+      }
+      const message =
+        error instanceof JkgClientError &&
+        (error.code === 'unauthorized' || error.code === 'forbidden')
+          ? '桌面端设备令牌失效，请在设置中重新配对电脑。'
+          : describeError(error);
       set({
         status: null,
-        phase,
+        offline: false,
+        phase: 'error',
         loading: false,
-        error: phase === 'disabled' ? null : describeError(error),
+        error: message,
         ...clearedData(),
       });
     }

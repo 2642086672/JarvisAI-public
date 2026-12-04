@@ -106,7 +106,6 @@ describe('Provider 新建/编辑页', () => {
     expect(view.getByLabelText('API Key')).toBeTruthy();
 
     await fireEvent.changeText(view.getByLabelText('名称'), '测试服务商');
-    await fireEvent.press(view.getByText('高级设置'));
     await fireEvent.changeText(
       view.getByLabelText('Base URL'),
       'https://api.example.com/v1',
@@ -124,10 +123,13 @@ describe('Provider 新建/编辑页', () => {
       </SafeAreaProvider>,
     );
     await fireEvent.changeText(view.getByLabelText('名称'), '新服务商');
-    await fireEvent.press(view.getByText('高级设置'));
     await fireEvent.changeText(
       view.getByLabelText('Base URL'),
       'https://api.example.com/v1',
+    );
+    await fireEvent.changeText(
+      view.getByLabelText('API Key'),
+      'sk-test-new-provider',
     );
     await fireEvent.press(view.getByText('保存配置'));
 
@@ -163,7 +165,6 @@ describe('Provider 新建/编辑页', () => {
     await waitFor(() => {
       expect(view.getByLabelText('名称').props.value).toBe('已有服务商');
     });
-    await fireEvent.press(view.getByText('高级设置'));
     expect(view.getByLabelText('Base URL').props.value).toBe(
       'https://api.deepseek.example',
     );
@@ -191,6 +192,10 @@ describe('Provider 新建/编辑页', () => {
     expect(view.getByText(/预设模型（已选 2\/2）/)).toBeTruthy();
     expect(view.getByText('DeepSeek Chat')).toBeTruthy();
 
+    await fireEvent.changeText(
+      view.getByLabelText('API Key'),
+      'sk-test-deepseek',
+    );
     await fireEvent.press(view.getByText('保存配置'));
     await waitFor(() => {
       expect(useProviderStore.getState().providers).toHaveLength(1);
@@ -210,101 +215,42 @@ describe('Provider 新建/编辑页', () => {
     );
   });
 
-  it('厂商下拉：搜索并选择小米 MiMo 后自动填充配置', async () => {
-    const view = await render(
-      <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
-        <ProviderEditScreen />
-      </SafeAreaProvider>,
-    );
-    await fireEvent.press(view.getByText('高级设置'));
-    await fireEvent.press(view.getByText('厂商预设'));
-    await waitFor(() => {
-      expect(view.getByText('选择厂商')).toBeTruthy();
-    });
-    await fireEvent.changeText(view.getByLabelText('搜索厂商'), '小米 mimo');
-    await waitFor(() => {
-      expect(view.getByLabelText('选择厂商 小米 MiMo')).toBeTruthy();
-    });
-    await fireEvent.press(view.getByLabelText('选择厂商 小米 MiMo'));
-
-    await waitFor(() => {
-      expect(view.getByLabelText('名称').props.value).toBe('小米 MiMo');
-    });
-    // 未验证预设没有预填端点：高级设置保持展开，地址仍是占位 https://
-    expect(view.getByLabelText('Base URL').props.value).toBe('https://');
-  });
-
-  it('模型元数据同步按钮：更新模型并展示同步结果', async () => {
+  it('手动添加模型：仅填 Model ID 即可保存，显示名称默认同 Model ID', async () => {
     const provider = await repository.createProvider({
-      name: 'DeepSeek 官方',
-      vendorPreset: 'deepseek',
-      baseUrl: 'https://api.deepseek.example',
+      name: '自定义 OpenAI',
+      vendorPreset: 'openai',
+      baseUrl: 'https://api.example.com/v1',
       chatCompletionsPath: '/chat/completions',
       modelsPath: '/models',
       enabled: true,
       allowInsecureHttp: false,
-      presetKey: 'deepseek',
-    });
-    await repository.createModel({
-      providerId: provider.id,
-      apiModelId: 'deepseek-chat',
-      displayName: 'deepseek-chat',
-      roleTag: null,
-      enabled: true,
-      contextWindowTokens: 32768,
-      maxOutputTokens: 2048,
-      maxTokensField: 'max_tokens',
-      thinkingMode: 'omit',
-      supportsTemperature: true,
-      metadataSource: 'provider_models_endpoint',
-      isUserModified: false,
-      firstReplyDelayMs: 60000,
-      idleTimeoutMs: 45000,
     });
     await useProviderStore.getState().hydrate();
     setRouteParams({ id: provider.id });
-
-    const fetchSpy = jest
-      .spyOn(globalThis as { fetch: typeof fetch }, 'fetch')
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            deepseek: {
-              id: 'deepseek',
-              name: 'DeepSeek',
-              models: {
-                'deepseek-chat': {
-                  id: 'deepseek-chat',
-                  name: 'DeepSeek Chat 同步名',
-                  tool_call: true,
-                  limit: { context: 131072, output: 8192 },
-                  cost: { input: 0.28, output: 0.42 },
-                },
-              },
-            },
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-      );
 
     const view = await render(
       <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
         <ProviderEditScreen />
       </SafeAreaProvider>,
     );
-    await waitFor(() => {
-      expect(view.getByText('同步模型元数据')).toBeTruthy();
-    });
-    await fireEvent.press(view.getByText('同步模型元数据'));
 
     await waitFor(() => {
-      expect(view.getByText('同步完成')).toBeTruthy();
+      expect(view.getByText('＋ 添加模型')).toBeTruthy();
     });
-    const models = useProviderStore.getState().modelsByProvider[provider.id];
-    expect(models?.[0]?.displayName).toBe('DeepSeek Chat 同步名');
-    expect(models?.[0]?.contextWindowTokens).toBe(131072);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    fetchSpy.mockRestore();
+    // 页面上不再有同步元数据或拉取模型列表按钮
+    expect(view.queryByText('同步模型元数据')).toBeNull();
+    expect(view.queryByText('获取模型列表（真实请求）')).toBeNull();
+
+    await fireEvent.press(view.getByText('＋ 添加模型'));
+    await fireEvent.changeText(view.getByLabelText('Model ID'), 'gpt-4o-mini');
+    await fireEvent.press(view.getByText('保存模型'));
+
+    await waitFor(() => {
+      const models = useProviderStore.getState().modelsByProvider[provider.id];
+      expect(models).toHaveLength(1);
+      expect(models?.[0]?.apiModelId).toBe('gpt-4o-mini');
+      expect(models?.[0]?.displayName).toBe('gpt-4o-mini');
+    });
   });
 
   it('API Key 通过 SecureStore 保存，不进入 Provider 列表状态', async () => {
@@ -314,7 +260,6 @@ describe('Provider 新建/编辑页', () => {
       </SafeAreaProvider>,
     );
     await fireEvent.changeText(view.getByLabelText('名称'), '带密钥的服务商');
-    await fireEvent.press(view.getByText('高级设置'));
     await fireEvent.changeText(
       view.getByLabelText('Base URL'),
       'https://api.example.com/v1',

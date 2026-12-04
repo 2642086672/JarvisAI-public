@@ -39,12 +39,17 @@ export interface CcSwitchCostState {
   settings: CcSwitchSyncSettings;
   lastSyncedAt: number | null;
   days: number;
+  startDate: string | null;
+  endDate: string | null;
   /** 读取设置；失败静默保留默认值。 */
   hydrateSettings: () => Promise<void>;
   /** 保存设置：null=成功，中文字符串=可展示错误。 */
   saveSettings: (patch: Partial<CcSwitchSyncSettings>) => Promise<string | null>;
   /** 拉取电脑端用量；永不 throw。 */
-  sync: (days?: number) => Promise<void>;
+  sync: (
+    days?: number,
+    options?: { startDate?: string; endDate?: string },
+  ) => Promise<void>;
   reset: () => void;
 }
 
@@ -69,6 +74,8 @@ export const useCcSwitchCostStore = create<CcSwitchCostState>((set, get) => ({
   settings: { ...DEFAULT_CC_SWITCH_SYNC_SETTINGS },
   lastSyncedAt: null,
   days: DEFAULT_SYNC_DAYS,
+  startDate: null,
+  endDate: null,
 
   hydrateSettings: async () => {
     try {
@@ -105,17 +112,18 @@ export const useCcSwitchCostStore = create<CcSwitchCostState>((set, get) => ({
     return null;
   },
 
-  sync: async (days) => {
+  sync: async (days, options) => {
     const state = get();
-    if (state.status === 'loading') {
-      return;
-    }
+    const nextStart = options?.startDate ?? null;
+    const nextEnd = options?.endDate ?? null;
     const nextDays = clampCcSwitchSummaryDays(days ?? state.days);
     // 关闭同步后不发任何请求；手机端本地账本完全不受影响。
     if (!state.settings.enabled) {
       set({
         status: 'unavailable',
         days: nextDays,
+        startDate: nextStart,
+        endDate: nextEnd,
         summary: null,
         message: CC_SWITCH_MESSAGES.disabled,
       });
@@ -123,10 +131,25 @@ export const useCcSwitchCostStore = create<CcSwitchCostState>((set, get) => ({
     }
 
     const sequence = ++syncSequence;
-    set({ status: 'loading', days: nextDays, message: null });
+    set({
+      status: 'loading',
+      days: nextDays,
+      startDate: nextStart,
+      endDate: nextEnd,
+      message: null,
+    });
 
     try {
-      const result = await syncCcSwitchUsage(nextDays, syncDeps);
+      const result = await syncCcSwitchUsage(
+        nextDays,
+        syncDeps,
+        nextStart || nextEnd
+          ? {
+              ...(nextStart ? { startDate: nextStart } : {}),
+              ...(nextEnd ? { endDate: nextEnd } : {}),
+            }
+          : undefined,
+      );
       if (sequence !== syncSequence) {
         return;
       }
@@ -167,6 +190,8 @@ export const useCcSwitchCostStore = create<CcSwitchCostState>((set, get) => ({
       settings: { ...DEFAULT_CC_SWITCH_SYNC_SETTINGS },
       lastSyncedAt: null,
       days: DEFAULT_SYNC_DAYS,
+      startDate: null,
+      endDate: null,
     });
   },
 }));

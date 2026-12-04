@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card } from '@/components/ui';
 import { spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
-import { formatClock } from '@/utils/format';
+import { formatClock, formatTokenCount } from '@/utils/format';
 
 /**
  * 电脑端同步状态卡片（CC Switch）。
@@ -26,17 +26,27 @@ type CcSwitchStatusCardProps = {
   message: string | null;
   lastSyncedAt: number | null;
   days: number;
+  rangeLabel?: string;
+  totalTokens?: number | null;
   onRefresh: () => void;
 };
 
-function statusSummary(status: CcSwitchSyncStatus, days: number): string {
+function statusSummary(
+  status: CcSwitchSyncStatus,
+  days: number,
+  rangeLabel?: string,
+  totalTokens?: number | null,
+): string {
+  const scopeText = rangeLabel ?? (days === 1 ? '当日' : `最近 ${days} 天`);
   switch (status) {
     case 'idle':
       return '尚未同步电脑端用量。';
     case 'loading':
-      return `正在同步最近 ${days} 天电脑端用量…`;
+      return `正在同步${scopeText}电脑端用量…`;
     case 'ready':
-      return `最近 ${days} 天电脑端用量已就绪。`;
+      return totalTokens !== null && totalTokens !== undefined
+        ? `${scopeText}电脑端用量已就绪（Token ${formatTokenCount(totalTokens)}）。`
+        : `${scopeText}电脑端用量已就绪。`;
     case 'unavailable':
       return '电脑端用量不可用，仅显示手机端账本。';
     case 'error':
@@ -49,6 +59,8 @@ export function CcSwitchStatusCard({
   message,
   lastSyncedAt,
   days,
+  rangeLabel,
+  totalTokens,
   onRefresh,
 }: CcSwitchStatusCardProps) {
   const theme = useColorTheme();
@@ -70,7 +82,7 @@ export function CcSwitchStatusCard({
             电脑端同步
           </Text>
           <Text style={[styles.meta, { color: tone }]}>
-            {statusSummary(status, days)}
+            {statusSummary(status, days, rangeLabel, totalTokens)}
           </Text>
         </View>
         <Button

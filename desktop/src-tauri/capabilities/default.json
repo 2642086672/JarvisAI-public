@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "主窗口需要读核心状态并触发重启；除此之外没有别的权限。控制台本身跑在自己的 origin 上，不需要任何 IPC。",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

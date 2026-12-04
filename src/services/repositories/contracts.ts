@@ -135,7 +135,7 @@ export interface ProviderRepository {
   listModels(providerId: Id): Promise<readonly ModelConfig[]>;
   getModel(id: Id): Promise<ModelConfig | null>;
   createModel(input: NewModelInput): Promise<ModelConfig>;
-  updateModel(model: ModelConfig): Promise<void>;
+  updateModel(model: ModelConfig, updatedAtOverride?: number): Promise<void>;
   deleteModel(id: Id): Promise<void>;
 
   /** 追加一个新的价格版本；读取时取 effective_from 最新的一行。 */
@@ -201,4 +201,8 @@ export interface ProviderRepository {
    */
   getLocalOverviewState(): Promise<string | null>;
   setLocalOverviewState(value: string): Promise<void>;
+
+  /** 桌面端双向模型同步元数据（版本、最近同步时间、软删除 tombstone）。 */
+  getModelSyncState?(): Promise<string | null>;
+  setModelSyncState?(value: string): Promise<void>;
 }

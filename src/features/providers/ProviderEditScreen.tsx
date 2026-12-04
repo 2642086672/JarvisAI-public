@@ -22,20 +22,11 @@ import type {
 import { formatMicroCny } from '@/services/budget/budgetGuard';
 import {
   formatModelMetaLine,
-  formatReasoningOptions,
 } from '@/utils/modelMetadataFormat';
-import type { ModelMetadataSyncSummary } from '@/services/providers/modelMetadataService';
-import { PROVIDER_PRESETS } from '@/services/providers/presets';
 import {
   getCatalogEntry,
   type PresetModel,
-  type ProviderCatalogEntry,
 } from '@/services/providers/providerCatalog';
-import { VendorPickerModal } from './VendorPickerModal';
-import {
-  recognizeProviderUrl,
-  type RecognitionResult,
-} from '@/services/providers/urlRecognizer';
 import type { ServiceType } from '@/types/provider';
 import { validateProviderConfig } from '@/services/providers/providerValidator';
 import type { NewModelInput } from '@/types/provider';
@@ -44,6 +35,14 @@ import { FormTextField, SwitchRow } from './components';
 
 /** 表单模型输入：新建时无 id，编辑时带 id。 */
 type ModelFormInput = NewModelInput & { id?: Id };
+
+type ApiProtocol = 'openai' | 'anthropic' | 'gemini';
+
+const API_PROTOCOL_OPTIONS: readonly SegmentedControlOption<ApiProtocol>[] = [
+  { value: 'openai', label: 'OpenAI 兼容' },
+  { value: 'anthropic', label: 'Anthropic' },
+  { value: 'gemini', label: 'Gemini' },
+];
 
 
 const CURRENCY_OPTIONS: readonly SegmentedControlOption<PriceCurrency>[] = [
@@ -135,19 +134,11 @@ export function ProviderEditScreen() {
   const importCatalogModelsAction = useProviderStore(
     (state) => state.importCatalogModels,
   );
-  const syncProviderMetadataAction = useProviderStore(
-    (state) => state.syncProviderMetadata,
-  );
-  const fetchModelsAction = useProviderStore(
-    (state) => state.fetchModelsForProvider,
-  );
-  const importModelIdsAction = useProviderStore(
-    (state) => state.importModelIds,
-  );
   const testConnectionAction = useProviderStore((state) => state.testConnection);
 
   const [name, setName] = useState('');
-  const [vendorPreset, setVendorPreset] = useState<VendorPreset>('deepseek');
+  const [apiProtocol, setApiProtocol] = useState<ApiProtocol>('openai');
+  const [vendorPreset, setVendorPreset] = useState<VendorPreset>('openai');
   const [baseUrl, setBaseUrl] = useState('');
   const [chatPath, setChatPath] = useState('/chat/completions');
   const [modelsPath, setModelsPath] = useState('/models');
@@ -156,30 +147,15 @@ export function ProviderEditScreen() {
   const [editingApiKey, setEditingApiKey] = useState(false);
   const [modelForm, setModelForm] = useState(EMPTY_MODEL_FORM);
   const [editingModelId, setEditingModelId] = useState<Id | null>(null);
+  const [modelFormVisible, setModelFormVisible] = useState(false);
+  const [showModelAdvanced, setShowModelAdvanced] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [serviceType, setServiceType] = useState<ServiceType>('pay_as_you_go');
   const [presetKey, setPresetKey] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [vendorPickerOpen, setVendorPickerOpen] = useState(false);
   const [selectedPresetModelIds, setSelectedPresetModelIds] = useState<
     string[]
   >([]);
-  const [urlRecognition, setUrlRecognition] = useState<RecognitionResult | null>(
-    null,
-  );
-  const [isFetchingModels, setIsFetchingModels] = useState(false);
-  const [fetchedModelIds, setFetchedModelIds] = useState<string[] | null>(null);
-  const [fetchError, setFetchError] = useState<string | null>(null);
-  const [selectedFetchedIds, setSelectedFetchedIds] = useState<string[]>([]);
-  const [isSyncingMetadata, setIsSyncingMetadata] = useState(false);
-  const [syncSummary, setSyncSummary] = useState<ModelMetadataSyncSummary | null>(
-    null,
-  );
-
-  const preset = useMemo(
-    () => PROVIDER_PRESETS[vendorPreset],
-    [vendorPreset],
-  );
 
   useEffect(() => {
     void hydrate();
@@ -223,37 +199,36 @@ export function ProviderEditScreen() {
       setAllowInsecureHttp(provider.allowInsecureHttp);
       setServiceType(provider.serviceType);
       setPresetKey(provider.presetKey);
+      if (provider.chatCompletionsPath.includes('messages')) {
+        setApiProtocol('anthropic');
+      } else if (provider.baseUrl.includes('generativelanguage.googleapis.com')) {
+        setApiProtocol('gemini');
+      } else {
+        setApiProtocol('openai');
+      }
     }
   }, [isCreate, provider]);
 
-  /** T1.7 P2：厂商下拉选择后自动填充 Provider 配置。 */
-  const applyVendorEntry = (entry: ProviderCatalogEntry) => {
-    setName(entry.displayName);
-    setVendorPreset(entry.vendorPreset);
-    setChatPath(entry.chatCompletionsPath);
-    setModelsPath(entry.modelsPath ?? '/models');
-    setServiceType(entry.serviceType);
-    setPresetKey(entry.key);
-    setVendorPreset(entry.vendorPreset);
-    if (entry.baseUrl !== null) {
-      setBaseUrl(entry.baseUrl);
-    } else if (baseUrl.trim().length === 0 || baseUrl === 'https://') {
-      setBaseUrl('https://');
-      setShowAdvanced(true);
-    }
-    if (isCreate) {
-      setSelectedPresetModelIds(
-        entry.models.map((presetModel) => presetModel.modelId),
-      );
+  const handleSelectProtocol = (protocol: ApiProtocol) => {
+    setApiProtocol(protocol);
+    if (protocol === 'anthropic') {
+      setVendorPreset('custom');
+      setChatPath('/v1/messages');
+    } else if (protocol === 'gemini') {
+      setVendorPreset('custom');
+      setChatPath('/chat/completions');
+    } else {
+      setVendorPreset('openai');
+      setChatPath('/chat/completions');
     }
   };
-
-  const currentVendorEntry = getCatalogEntry(presetKey);
 
   const openModelForm = (modelId: Id | null) => {
     if (modelId === null) {
       setEditingModelId(null);
       setModelForm(EMPTY_MODEL_FORM);
+      setShowModelAdvanced(false);
+      setModelFormVisible(true);
       return;
     }
     const model = models.find((item) => item.id === modelId);
@@ -276,27 +251,30 @@ export function ProviderEditScreen() {
           : String(price.cacheHitPerMtok),
       enabled: model.enabled,
     });
+    setShowModelAdvanced(false);
+    setModelFormVisible(true);
   };
 
   const buildModelInput = (): ModelFormInput | null => {
     const context = Number(modelForm.contextWindowTokens);
     const maxOut = Number(modelForm.maxOutputTokens);
+    const trimmedModelId = modelForm.apiModelId.trim();
+    const trimmedDisplayName = modelForm.displayName.trim() || trimmedModelId;
     if (
-      modelForm.displayName.trim().length === 0 ||
-      modelForm.apiModelId.trim().length === 0 ||
+      trimmedModelId.length === 0 ||
       !Number.isFinite(context) ||
       context <= 0 ||
       !Number.isFinite(maxOut) ||
       maxOut < 1
     ) {
-      setFormError('模型配置无效：展示名 / 模型 ID / 上下文 / 最大输出都要填写合法值。');
+      setFormError('模型配置无效：Model ID 不能为空，且上下文与最大输出须为正数。');
       return null;
     }
     return {
       id: editingModelId ?? undefined,
       providerId: routeId,
-      apiModelId: modelForm.apiModelId.trim(),
-      displayName: modelForm.displayName.trim(),
+      apiModelId: trimmedModelId,
+      displayName: trimmedDisplayName,
       roleTag: null,
       enabled: modelForm.enabled,
       contextWindowTokens: Math.floor(context),
@@ -350,6 +328,10 @@ export function ProviderEditScreen() {
     const issues = validateProviderConfig(draft);
     if (issues.length > 0) {
       setFormError(issues.map((issue) => issue.message).join(' '));
+      return false;
+    }
+    if (isCreate && apiKeyInput.trim().length === 0) {
+      setFormError('请填写 API Key。');
       return false;
     }
     if (isCreate) {
@@ -438,6 +420,7 @@ export function ProviderEditScreen() {
     if (ok) {
       setModelForm(EMPTY_MODEL_FORM);
       setEditingModelId(null);
+      setModelFormVisible(false);
     }
   };
 
@@ -445,7 +428,7 @@ export function ProviderEditScreen() {
     setFormError(null);
     const targetModel = models.find((item) => pricesByModel[item.id] !== null) ?? models[0];
     if (targetModel === undefined) {
-      setFormError('请先配置一个带价格的模型，再执行连接测试。');
+      setFormError('请先添加一个模型，再执行连接测试。');
       return;
     }
     if (isCreate) {
@@ -454,59 +437,6 @@ export function ProviderEditScreen() {
     }
     await persistProvider();
     await testConnectionAction(routeId, targetModel.id);
-  };
-
-  const handleFetchModels = async () => {
-    setFetchError(null);
-    setIsFetchingModels(true);
-    try {
-      const result = await fetchModelsAction(routeId);
-      if (!result.ok) {
-        setFetchedModelIds(null);
-        setSelectedFetchedIds([]);
-        const hint =
-          result.phase === 'no_key'
-            ? '请先在保存的配置中填写 API Key。'
-            : result.phase === 'unsupported'
-              ? '该服务商没有可用的模型列表接口。'
-              : '';
-        setFetchError(
-          `${result.message}${hint}${
-            result.httpStatus !== null ? `（HTTP ${result.httpStatus}）` : ''
-          }`,
-        );
-        return;
-      }
-      const existingIds = new Set(models.map((model) => model.apiModelId));
-      setFetchedModelIds(result.modelIds);
-      setSelectedFetchedIds(
-        result.modelIds.filter((id) => !existingIds.has(id)),
-      );
-    } finally {
-      setIsFetchingModels(false);
-    }
-  };
-
-  const handleSyncMetadata = async () => {
-    setIsSyncingMetadata(true);
-    try {
-      const summary = await syncProviderMetadataAction(routeId);
-      setSyncSummary(summary);
-    } finally {
-      setIsSyncingMetadata(false);
-    }
-  };
-
-  const handleImportFetched = async () => {
-    if (selectedFetchedIds.length === 0) {
-      return;
-    }
-    const created = await importModelIdsAction(routeId, selectedFetchedIds);
-    setFetchedModelIds(null);
-    setSelectedFetchedIds([]);
-    if (created > 0) {
-      setFormError(null);
-    }
   };
 
   const confirmDelete = () => {
@@ -583,7 +513,7 @@ export function ProviderEditScreen() {
       />
       <Screen
         title={isCreate ? '添加服务商' : provider?.name ?? '编辑服务商'}
-        subtitle="所有配置可编辑；预设仅用于填表提速，不构成硬约束。"
+        subtitle="纯手动自定义配置，密钥加密保存在本机钥匙串。"
       >
         {formError !== null ? (
           <Banner message={formError} title="无法保存" variant="warning" />
@@ -592,94 +522,51 @@ export function ProviderEditScreen() {
           <Banner message={storeError} title="提示" variant="warning" />
         ) : null}
 
-        <GroupedSection
-          footer={
-            catalogEntry !== null
-              ? `预设：${catalogEntry.displayName}${
-                  catalogEntry.verification === 'unverified'
-                    ? '（未验证：请自行确认接口与模型）'
-                    : '（官方兼容接口，未在本机实测）'
-                }`
-              : '预设只用于填表提速，所有字段都可以修改。'
-          }
-          title="服务商信息"
-        >
-          <FormTextField label="名称" onChangeText={setName} placeholder="如：DeepSeek 官方" value={name} />
+        <GroupedSection title="服务商信息">
+          <FormTextField
+            label="名称"
+            onChangeText={setName}
+            placeholder="必填，如 OpenAI / DeepSeek / 本地代理"
+            value={name}
+          />
           <View style={styles.segmentWrap}>
             <Text style={[styles.segmentLabel, { color: theme.colors.textSecondary }]}>
-              计费类型
+              API 类型 / 协议
             </Text>
             <SegmentedControl
-              onChange={setServiceType}
-              options={SERVICE_TYPE_OPTIONS}
-              value={serviceType}
+              onChange={handleSelectProtocol}
+              options={API_PROTOCOL_OPTIONS}
+              value={apiProtocol}
             />
           </View>
+          <FormTextField
+            label="Base URL"
+            onChangeText={setBaseUrl}
+            placeholder="必填，https://api.example.com/v1"
+            value={baseUrl}
+          />
           <Row
             onPress={() => setShowAdvanced((current) => !current)}
-            title="高级设置"
+            title="高级选项（选填）"
             value={showAdvanced ? '收起' : '展开'}
           />
           {showAdvanced ? (
             <>
-              <Row
-                onPress={() => setVendorPickerOpen(true)}
-                title="厂商预设"
-                value={currentVendorEntry?.displayName ?? '自定义'}
-              />
-              <FormTextField
-                hint={preset.modelHint}
-                label="Base URL"
-                onChangeText={(value) => {
-                  setBaseUrl(value);
-                  setUrlRecognition(null);
-                }}
-                placeholder={preset.baseUrl}
-                value={baseUrl}
-              />
-              <Row
-                onPress={() => {
-                  setUrlRecognition(
-                    baseUrl.trim().length > 0
-                      ? recognizeProviderUrl(baseUrl)
-                      : null,
-                  );
-                }}
-                title="识别当前地址"
-                value="本地规则匹配"
-              />
-              {urlRecognition !== null ? (
-                <View style={styles.recognitionBlock}>
-                  <Banner
-                    message={urlRecognition.notes.join(' ')}
-                    title={
-                      urlRecognition.status === 'recognized'
-                        ? '已识别为官方域名'
-                        : urlRecognition.status === 'possible'
-                          ? '可能是代理/镜像'
-                          : '未识别'
-                    }
-                    variant={
-                      urlRecognition.status === 'recognized'
-                        ? 'success'
-                        : urlRecognition.status === 'possible'
-                          ? 'warning'
-                          : 'info'
-                    }
-                  />
-                </View>
-              ) : null}
+              <View style={styles.segmentWrap}>
+                <Text style={[styles.segmentLabel, { color: theme.colors.textSecondary }]}>
+                  计费类型
+                </Text>
+                <SegmentedControl
+                  onChange={setServiceType}
+                  options={SERVICE_TYPE_OPTIONS}
+                  value={serviceType}
+                />
+              </View>
               <FormTextField
                 label="Chat Completions 路径"
                 onChangeText={setChatPath}
                 placeholder="/chat/completions"
                 value={chatPath}
-              />
-              <FormTextField
-                label="Models 路径"
-                onChangeText={setModelsPath}
-                placeholder="/models"
-                value={modelsPath}
               />
               <SwitchRow
                 hint="仅限本机开发联调（如本机网关）；正式配置默认拒绝 HTTP。"
@@ -770,7 +657,7 @@ export function ProviderEditScreen() {
 
         {!isCreate ? (
           <GroupedSection
-            footer={`模型展示名称仅用于 UI；发送给厂商的是 API Model ID（${models.length} 个）。`}
+            footer={`共 ${models.length} 个模型；点击已有模型可编辑，或直接点击“+ 添加模型”。`}
             title={`模型（${models.length}）`}
           >
             {models.map((model) => {
@@ -780,231 +667,108 @@ export function ProviderEditScreen() {
                   key={model.id}
                   onPress={() => openModelForm(model.id)}
                   subtitle={formatModelMetaLine(model, price)}
-                  title={`${model.displayName}${price === null ? '（无价格）' : ''}`}
+                  title={`${model.displayName}${price === null ? '' : ''}`}
                 />
               );
             })}
-            {editingModelId === null ? null : (
-              <Row
-                onPress={() => openModelForm(null)}
-                title="取消编辑当前模型"
-                value="新增时清空"
-              />
-            )}
-          </GroupedSection>
-        ) : null}
-
-        {!isCreate && provider?.presetKey !== null && provider?.presetKey !== undefined ? (
-          <GroupedSection
-            footer="只请求公开模型目录（models.dev），不发送任何 AI 请求；用户自定义的名称/上下文/价格不会被覆盖。订阅型 Provider 不写入按量价格。"
-            title="模型元数据"
-          >
             <Row
-              onPress={() => {
-                void handleSyncMetadata();
-              }}
-              title={
-                isSyncingMetadata ? '正在同步元数据…' : '同步模型元数据'
-              }
-              value="联网公开目录"
+              onPress={() => openModelForm(null)}
+              title="＋ 添加模型"
+              value={modelFormVisible && editingModelId === null ? '已展开' : '手动添加'}
             />
-            {syncSummary !== null ? (
-              <View style={styles.recognitionBlock}>
-                <Banner
-                  message={syncSummary.message}
-                  title={syncSummary.ok ? '同步完成' : '同步失败'}
-                  variant={syncSummary.ok ? 'success' : 'danger'}
-                />
-              </View>
-            ) : null}
-            {models.some((model) => model.reasoningOptions !== null) ? (
-              <View style={styles.recognitionBlock}>
-                <Text
-                  style={[styles.segmentLabel, { color: theme.colors.textSecondary }]}
-                >
-                  {models
-                    .filter((model) => model.reasoningOptions !== null)
-                    .map(
-                      (model) =>
-                        `${model.displayName}：${formatReasoningOptions(
-                          model.reasoningOptions,
-                        ) ?? '推理'}`,
-                    )
-                    .join(' · ')}
-                </Text>
-              </View>
-            ) : null}
           </GroupedSection>
         ) : null}
 
-        {!isCreate ? (
-          <GroupedSection
-            footer="只在点击时请求一次；失败不会清空已保存模型。获取到的模型价格为空，需补填后才能发起真实请求。"
-            title="从服务商获取模型"
-          >
-            <Row
-              onPress={() => {
-                void handleFetchModels();
-              }}
-              title={
-                isFetchingModels ? '正在获取模型列表…' : '获取模型列表（真实请求）'
-              }
-              value={keyStatus?.saved === true ? '使用已保存的 Key' : '需先保存 Key'}
-            />
-            {fetchError !== null ? (
-              <View style={styles.recognitionBlock}>
-                <Banner message={fetchError} title="获取失败" variant="danger" />
-              </View>
-            ) : null}
-            {fetchedModelIds !== null ? (
-              <>
-                {fetchedModelIds.length === 0 ? (
-                  <View style={styles.recognitionBlock}>
-                    <Banner
-                      message="服务商返回了空列表；可继续使用预设目录或手动添加模型。"
-                      title="没有可导入的模型"
-                      variant="info"
-                    />
-                  </View>
-                ) : null}
-                {fetchedModelIds.map((fetchedId) => {
-                  const alreadySaved = models.some(
-                    (model) => model.apiModelId === fetchedId,
-                  );
-                  const selected = selectedFetchedIds.includes(fetchedId);
-                  return (
-                    <Row
-                      key={fetchedId}
-                      onPress={() => {
-                        if (alreadySaved) {
-                          return;
-                        }
-                        setSelectedFetchedIds((current) =>
-                          current.includes(fetchedId)
-                            ? current.filter((item) => item !== fetchedId)
-                            : [...current, fetchedId],
-                        );
-                      }}
-                      right={
-                        alreadySaved ? (
-                          <Text
-                            style={[
-                              styles.rowHint,
-                              { color: theme.colors.textTertiary },
-                            ]}
-                          >
-                            已保存
-                          </Text>
-                        ) : (
-                          <Switch
-                            accessibilityLabel={`导入 ${fetchedId}`}
-                            onValueChange={() =>
-                              setSelectedFetchedIds((current) =>
-                                current.includes(fetchedId)
-                                  ? current.filter((item) => item !== fetchedId)
-                                  : [...current, fetchedId],
-                              )
-                            }
-                            value={selected}
-                          />
-                        )
-                      }
-                      title={fetchedId}
-                    />
-                  );
-                })}
-                {selectedFetchedIds.length > 0 ? (
-                  <View style={styles.buttonRow}>
-                    <Button
-                      onPress={() => {
-                        void handleImportFetched();
-                      }}
-                      title={`导入所选（${selectedFetchedIds.length}）`}
-                      variant="secondary"
-                    />
-                  </View>
-                ) : null}
-              </>
-            ) : null}
-          </GroupedSection>
-        ) : null}
-
-        {!isCreate ? (
-          <GroupedSection
-            footer="价格按“每次保存新增版本”处理，历史流水引用的价格快照不受影响。"
-            title={editingModelId === null ? '新增模型' : '编辑模型'}
-          >
+        {!isCreate && modelFormVisible ? (
+          <GroupedSection title={editingModelId === null ? '添加模型' : '编辑模型'}>
             <FormTextField
-              label="展示名称"
-              onChangeText={(value) => setModelForm((form) => ({ ...form, displayName: value }))}
-              placeholder="界面显示名称"
-              value={modelForm.displayName}
-            />
-            <FormTextField
-              hint={preset.modelHint}
-              label="API Model ID"
+              label="Model ID"
               onChangeText={(value) => setModelForm((form) => ({ ...form, apiModelId: value }))}
-              placeholder="发送给厂商的模型 ID"
+              placeholder="必填，如 gpt-4o / deepseek-chat"
               value={modelForm.apiModelId}
             />
             <FormTextField
-              keyboardType="number-pad"
-              label="上下文窗口（Token）"
-              onChangeText={(value) => setModelForm((form) => ({ ...form, contextWindowTokens: value }))}
-              value={modelForm.contextWindowTokens}
+              label="显示名称（选填）"
+              onChangeText={(value) => setModelForm((form) => ({ ...form, displayName: value }))}
+              placeholder="留空默认同 Model ID"
+              value={modelForm.displayName}
             />
-            <FormTextField
-              keyboardType="number-pad"
-              label="最大输出（Token）"
-              onChangeText={(value) => setModelForm((form) => ({ ...form, maxOutputTokens: value }))}
-              value={modelForm.maxOutputTokens}
+            <Row
+              onPress={() => setShowModelAdvanced((current) => !current)}
+              title="高级选项（选填）"
+              value={showModelAdvanced ? '收起' : '展开'}
             />
-            <SwitchRow
-              hint="停用的模型不会出现在聊天模型选择器里。"
-              label="启用该模型"
-              onValueChange={(enabled) =>
-                setModelForm((form) => ({ ...form, enabled }))
-              }
-              value={modelForm.enabled}
-            />
-            <View style={styles.segmentWrap}>
-              <Text style={[styles.segmentLabel, { color: theme.colors.textSecondary }]}>
-                价格币种
-              </Text>
-              <SegmentedControl
-                onChange={(currency) => setModelForm((form) => ({ ...form, currency }))}
-                options={CURRENCY_OPTIONS}
-                value={modelForm.currency}
-              />
-            </View>
-            <FormTextField
-              keyboardType="decimal-pad"
-              label="输入价（原币种 / 百万 token）"
-              onChangeText={(value) => setModelForm((form) => ({ ...form, inputPrice: value }))}
-              placeholder="如 2 或 0.27"
-              value={modelForm.inputPrice}
-            />
-            <FormTextField
-              keyboardType="decimal-pad"
-              label="输出价（原币种 / 百万 token）"
-              onChangeText={(value) => setModelForm((form) => ({ ...form, outputPrice: value }))}
-              placeholder="如 8 或 1.10"
-              value={modelForm.outputPrice}
-            />
-            <FormTextField
-              hint="留空表示未配置缓存价，按输入价保守计费。"
-              keyboardType="decimal-pad"
-              label="缓存命中价（可选）"
-              onChangeText={(value) => setModelForm((form) => ({ ...form, cachePrice: value }))}
-              value={modelForm.cachePrice}
-            />
+            {showModelAdvanced ? (
+              <>
+                <FormTextField
+                  keyboardType="number-pad"
+                  label="上下文窗口（Token）"
+                  onChangeText={(value) => setModelForm((form) => ({ ...form, contextWindowTokens: value }))}
+                  value={modelForm.contextWindowTokens}
+                />
+                <FormTextField
+                  keyboardType="number-pad"
+                  label="最大输出（Token）"
+                  onChangeText={(value) => setModelForm((form) => ({ ...form, maxOutputTokens: value }))}
+                  value={modelForm.maxOutputTokens}
+                />
+                <SwitchRow
+                  hint="停用的模型不会出现在聊天模型选择器里。"
+                  label="启用该模型"
+                  onValueChange={(enabled) =>
+                    setModelForm((form) => ({ ...form, enabled }))
+                  }
+                  value={modelForm.enabled}
+                />
+                <View style={styles.segmentWrap}>
+                  <Text style={[styles.segmentLabel, { color: theme.colors.textSecondary }]}>
+                    价格币种
+                  </Text>
+                  <SegmentedControl
+                    onChange={(currency) => setModelForm((form) => ({ ...form, currency }))}
+                    options={CURRENCY_OPTIONS}
+                    value={modelForm.currency}
+                  />
+                </View>
+                <FormTextField
+                  keyboardType="decimal-pad"
+                  label="输入价（原币种 / 百万 token）"
+                  onChangeText={(value) => setModelForm((form) => ({ ...form, inputPrice: value }))}
+                  placeholder="如 2 或 0.27"
+                  value={modelForm.inputPrice}
+                />
+                <FormTextField
+                  keyboardType="decimal-pad"
+                  label="输出价（原币种 / 百万 token）"
+                  onChangeText={(value) => setModelForm((form) => ({ ...form, outputPrice: value }))}
+                  placeholder="如 8 或 1.10"
+                  value={modelForm.outputPrice}
+                />
+                <FormTextField
+                  hint="留空表示未配置缓存价，按输入价保守计费。"
+                  keyboardType="decimal-pad"
+                  label="缓存命中价（可选）"
+                  onChangeText={(value) => setModelForm((form) => ({ ...form, cachePrice: value }))}
+                  value={modelForm.cachePrice}
+                />
+              </>
+            ) : null}
             <View style={styles.buttonRow}>
               <Button
                 disabled={isSaving}
                 onPress={() => {
                   void saveModelForm();
                 }}
-                title={editingModelId === null ? '保存模型' : '保存模型修改'}
+                title={editingModelId === null ? '保存模型' : '保存修改'}
+                variant="secondary"
+              />
+              <Button
+                onPress={() => {
+                  setModelFormVisible(false);
+                  setEditingModelId(null);
+                  setModelForm(EMPTY_MODEL_FORM);
+                }}
+                title="取消"
                 variant="secondary"
               />
               {editingModelId !== null ? (
@@ -1013,9 +777,10 @@ export function ProviderEditScreen() {
                     void deleteModelAction(routeId, editingModelId).then(() => {
                       setEditingModelId(null);
                       setModelForm(EMPTY_MODEL_FORM);
+                      setModelFormVisible(false);
                     });
                   }}
-                  title="删除该模型"
+                  title="删除"
                   variant="danger"
                 />
               ) : null}
@@ -1082,13 +847,6 @@ export function ProviderEditScreen() {
           ) : null}
         </GroupedSection>
       </Screen>
-
-      <VendorPickerModal
-        currentKey={presetKey}
-        onClose={() => setVendorPickerOpen(false)}
-        onSelect={applyVendorEntry}
-        visible={vendorPickerOpen}
-      />
     </>
   );
 }

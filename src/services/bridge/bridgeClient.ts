@@ -34,6 +34,7 @@ export type PcBridgeFetch = (url: string, init?: RequestInit) => Promise<Respons
 export const PC_BRIDGE_TIMEOUT_MS = 8_000;
 
 const API_PREFIX = '/api/v1/bridge';
+const ROOT_API_PREFIX = '/api/v1';
 
 export class PcBridgeError extends Error {
   constructor(
@@ -284,32 +285,52 @@ function invalidResponseError(): PcBridgeError {
 }
 
 function mapCcSwitchReason(value: unknown): CcSwitchAvailabilityReason | null {
-  return value === 'db_not_found' || value === 'db_unavailable' ? value : null;
+  if (value === 'db_not_found' || value === 'db_unavailable') {
+    return value;
+  }
+  if (typeof value === 'string' && value.includes('不存在')) {
+    return 'db_not_found';
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return 'db_unavailable';
+  }
+  return null;
 }
 
-function mapCcSwitchTotals(raw: unknown): CcSwitchTotals {
+function mapCcSwitchTotals(raw: unknown, budgetRaw: unknown = null): CcSwitchTotals {
   const row = asRecord(raw);
+  const budget = asRecord(budgetRaw);
   if (row === null) {
     return {
-      todayUsd: 0,
-      monthUsd: 0,
+      todayUsd: asMoney(budget?.today_cost_usd),
+      monthUsd: asMoney(budget?.month_cost_usd),
       rangeUsd: 0,
       requestCount: 0,
       inputTokens: 0,
       outputTokens: 0,
       cacheReadTokens: 0,
       cacheCreationTokens: 0,
+      totalTokens: 0,
     };
   }
+  const inputTokens = asCount(row.input_tokens);
+  const outputTokens = asCount(row.output_tokens);
+  const cacheReadTokens = asCount(row.cache_read_tokens);
+  const cacheCreationTokens = asCount(row.cache_creation_tokens);
+  const totalTokens =
+    row.total_tokens !== undefined
+      ? asCount(row.total_tokens)
+      : inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens;
   return {
-    todayUsd: asMoney(row.today_usd),
-    monthUsd: asMoney(row.month_usd),
-    rangeUsd: asMoney(row.range_usd),
+    todayUsd: asMoney(row.today_usd ?? budget?.today_cost_usd),
+    monthUsd: asMoney(row.month_usd ?? budget?.month_cost_usd),
+    rangeUsd: asMoney(row.range_usd ?? row.total_cost_usd),
     requestCount: asCount(row.request_count),
-    inputTokens: asCount(row.input_tokens),
-    outputTokens: asCount(row.output_tokens),
-    cacheReadTokens: asCount(row.cache_read_tokens),
-    cacheCreationTokens: asCount(row.cache_creation_tokens),
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheCreationTokens,
+    totalTokens,
   };
 }
 
@@ -321,7 +342,7 @@ function mapCcSwitchAppBreakdown(raw: unknown): CcSwitchAppBreakdown | null {
   return {
     appType: asText(row.app_type) ?? '',
     requestCount: asCount(row.request_count),
-    totalCostUsd: asMoney(row.total_cost_usd),
+    totalCostUsd: asMoney(row.total_cost_usd ?? row.cost_usd),
     inputTokens: asCount(row.input_tokens),
     outputTokens: asCount(row.output_tokens),
     cacheReadTokens: asCount(row.cache_read_tokens),
@@ -336,9 +357,9 @@ function mapCcSwitchModelBreakdown(raw: unknown): CcSwitchModelBreakdown | null 
   }
   return {
     model: asText(row.model) ?? '',
-    providerName: asText(row.provider_name) ?? '',
+    providerName: asText(row.provider_name) ?? asText(row.provider_id) ?? '',
     requestCount: asCount(row.request_count),
-    totalCostUsd: asMoney(row.total_cost_usd),
+    totalCostUsd: asMoney(row.total_cost_usd ?? row.cost_usd),
   };
 }
 
@@ -351,10 +372,23 @@ function mapCcSwitchDailyPoint(raw: unknown): CcSwitchDailyPoint | null {
   if (date === null) {
     return null;
   }
+  const inputTokens = asCount(row.input_tokens);
+  const outputTokens = asCount(row.output_tokens);
+  const cacheReadTokens = asCount(row.cache_read_tokens);
+  const cacheCreationTokens = asCount(row.cache_creation_tokens);
+  const totalTokens =
+    row.total_tokens !== undefined
+      ? asCount(row.total_tokens)
+      : inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens;
   return {
     date,
     requestCount: asCount(row.request_count),
-    totalCostUsd: asMoney(row.total_cost_usd),
+    totalCostUsd: asMoney(row.total_cost_usd ?? row.cost_usd),
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheCreationTokens,
+    totalTokens,
   };
 }
 
@@ -366,7 +400,7 @@ function mapCcSwitchLogItem(raw: unknown): CcSwitchLogItem | null {
   return {
     requestId: asText(row.request_id) ?? asText(row.id) ?? '',
     // 契约时间戳为秒；这里保留原始单位，合并账本时再换算毫秒。
-    createdAt: asCount(row.created_at),
+    createdAt: asCount(row.created_at_ts ?? row.created_at),
     appType: asText(row.app_type) ?? '',
     providerName: asText(row.provider_name) ?? '',
     model: asText(row.model) ?? '',
@@ -402,9 +436,11 @@ export function mapCcSwitchSummary(raw: unknown): CcSwitchSummary {
     available,
     reason: mapCcSwitchReason(row.reason),
     days: clampCcSwitchSummaryDays(asNullableCount(row.days)),
+    startDate: asText(row.start_date),
+    endDate: asText(row.end_date),
     currency: 'USD',
-    asOf: asText(row.as_of),
-    totals: mapCcSwitchTotals(totalsRaw),
+    asOf: asText(row.as_of) ?? asText(row.generated_at),
+    totals: mapCcSwitchTotals(totalsRaw, row.budget),
     byApp: byAppRaw
       .map(mapCcSwitchAppBreakdown)
       .filter((item): item is CcSwitchAppBreakdown => item !== null),
@@ -427,10 +463,15 @@ export function mapCcSwitchLogs(raw: unknown): CcSwitchLogs {
     throw invalidResponseError();
   }
   const available = row.available;
-  if (available && !Array.isArray(row.items)) {
+  const rawList = Array.isArray(row.items)
+    ? row.items
+    : Array.isArray(row.logs)
+      ? row.logs
+      : null;
+  if (available && rawList === null) {
     throw invalidResponseError();
   }
-  const itemsRaw = Array.isArray(row.items) ? row.items : [];
+  const itemsRaw = rawList ?? [];
   return {
     available,
     reason: mapCcSwitchReason(row.reason),
@@ -521,11 +562,21 @@ export class PcBridgeClient {
    * COST-CCSWITCH-01：电脑端（CC Switch）用量汇总，只读。
    * days 钳制 1..90；数据库不可用时后端返回 available=false（HTTP 200）。
    */
-  async getCcSwitchSummary(days = CC_SWITCH_SUMMARY_DAYS_DEFAULT): Promise<CcSwitchSummary> {
+  async getCcSwitchSummary(
+    days = CC_SWITCH_SUMMARY_DAYS_DEFAULT,
+    options?: { startDate?: string; endDate?: string },
+  ): Promise<CcSwitchSummary> {
     const normalized = clampCcSwitchSummaryDays(days);
-    const body = await this.request(
+    const params = [`days=${normalized}`];
+    if (options?.startDate) {
+      params.push(`start_date=${encodeURIComponent(options.startDate)}`);
+    }
+    if (options?.endDate) {
+      params.push(`end_date=${encodeURIComponent(options.endDate)}`);
+    }
+    const body = await this.rootRequest(
       'GET',
-      `/usage/cc-switch/summary?days=${normalized}`,
+      `/cost/summary?${params.join('&')}`,
     );
     return mapCcSwitchSummary(body);
   }
@@ -544,7 +595,7 @@ export class PcBridgeClient {
       filter === null
         ? `?limit=${clamped}`
         : `?limit=${clamped}&app_type=${encodeURIComponent(filter)}`;
-    const body = await this.request('GET', `/usage/cc-switch/logs${query}`);
+    const body = await this.rootRequest('GET', `/cost/logs${query}`);
     return mapCcSwitchLogs(body);
   }
 
@@ -581,12 +632,28 @@ export class PcBridgeClient {
     path: string,
     payload?: JsonRecord,
   ): Promise<unknown> {
+    return this.requestUrl(method, `${this.baseUrl}${API_PREFIX}${path}`, payload);
+  }
+
+  private async rootRequest(
+    method: 'GET' | 'POST',
+    path: string,
+    payload?: JsonRecord,
+  ): Promise<unknown> {
+    return this.requestUrl(method, `${this.baseUrl}${ROOT_API_PREFIX}${path}`, payload);
+  }
+
+  private async requestUrl(
+    method: 'GET' | 'POST',
+    url: string,
+    payload?: JsonRecord,
+  ): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       let response: Response;
       try {
-        response = await this.fetchImpl(`${this.baseUrl}${API_PREFIX}${path}`, {
+        response = await this.fetchImpl(url, {
           method,
           headers: {
             Accept: 'application/json',

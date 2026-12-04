@@ -65,7 +65,7 @@ describe('Provider 列表页', () => {
     );
     expect(
       view.getByText(
-        '还没有配置任何服务商。点击下方“添加服务商”，先从预设开始。',
+        '还没有配置任何服务商。点击下方“添加服务商”，手动添加自定义 Provider。',
       ),
     ).toBeTruthy();
     expect(view.getAllByText('添加服务商').length).toBeGreaterThan(0);
