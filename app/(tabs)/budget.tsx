@@ -25,6 +25,7 @@ import {
 } from '@/components/cost/CostBreakdownCard';
 import { CostSettingsSection } from '@/components/cost/CostSettingsSection';
 import { OverviewTrend } from '@/components/cost/OverviewTrend';
+import { RecentDetails } from '@/components/cost/RecentDetails';
 import {
   formatCnyFromYuan,
   formatUsdCny,
@@ -388,6 +389,14 @@ function OverviewTab({ snapshot, scope, onChangeScope, cc }: OverviewTabProps) {
       {showMobile ? (
         <MobileDetails merge={merge} scope={scope} snapshot={snapshot} />
       ) : null}
+
+      {/* 明细收尾：只渲染最新 10 条，完整流水走「查看更多」（/ledger）。 */}
+      <RecentDetails
+        onViewMore={() => router.push('/ledger')}
+        rate={cc.settings.usdToCnyRate}
+        refreshKey={cc.lastSyncedAt ?? undefined}
+        scope={scope}
+      />
 
       <CostSettingsSection
         onOpenLedger={() => router.push('/ledger')}
