@@ -84,7 +84,7 @@ afterEach(async () => {
 });
 
 describe('v007 conversations project binding migration', () => {
-  it('upgrades a v006 database with both nullable columns and user_version 7', async () => {
+  it('upgrades a v006 database with both nullable columns and user_version 8', async () => {
     const db = await createV006Db();
     expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({
       user_version: 6,
@@ -92,9 +92,10 @@ describe('v007 conversations project binding migration', () => {
 
     const version = await migrate(db);
     expect(version).toBe(CURRENT_SCHEMA_VERSION);
-    expect(version).toBe(7);
+    // v007 加了项目绑定列，v008 追加了统一记忆表（V2-UNIFIED 模块 A）。
+    expect(version).toBe(8);
     expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({
-      user_version: 7,
+      user_version: 8,
     });
 
     const columns = await columnNames(db, 'conversations');
@@ -109,14 +110,14 @@ describe('v007 conversations project binding migration', () => {
     await db.execAsync('PRAGMA user_version = 6;');
 
     const version = await migrate(db);
-    expect(version).toBe(7);
+    expect(version).toBe(8);
 
     const columns = await columnNames(db, 'conversations');
     expect(columns).toContain('project_id');
     expect(columns).toContain('project_name');
 
     // 再次执行不得重复 ALTER（否则会因 duplicate column 报错）。
-    await expect(migrate(db)).resolves.toBe(7);
+    await expect(migrate(db)).resolves.toBe(8);
   });
 
   it('exposes the documented column list and full SQL script', () => {

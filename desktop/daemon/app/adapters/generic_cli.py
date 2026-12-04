@@ -53,7 +53,7 @@ def _is_safe_entry(entry: str) -> bool:
 
     An earlier version used a POSIX-shaped character whitelist
     (``^[A-Za-z0-9/\\][A-Za-z0-9._\-/\\:]{0,300}$``). It rejected real Windows paths:
-    the 8.3 short form (``C:\\Users\\ADMINI~1\\...``), any directory with a space
+    the 8.3 short form (``C:\\Users\\<USER>~1\\...``), any directory with a space
     (``C:\\Program Files\\...``) or a non-ASCII user name, and UNC shares. The
     allowlist looked configured while :func:`resolved_allowlist` returned ``[]`` and
     the adapter reported itself as ``disabled``.
@@ -140,6 +140,7 @@ class GenericCliAdapter(BaseAdapter):
                 reason=f"未配置 {ALLOWLIST_ENV} 白名单，适配器已停用",
                 binary_names=(),
                 notes=self.notes,
+                supports_resume=self.supports_resume,
             )
         return AdapterInfo(
             name=self.name,
@@ -151,6 +152,7 @@ class GenericCliAdapter(BaseAdapter):
             reason=None,
             binary_names=tuple(self.allowed_binaries()[:8]),
             notes=self.notes,
+            supports_resume=self.supports_resume,
         )
 
     def is_available(self) -> bool:

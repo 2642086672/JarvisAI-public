@@ -266,6 +266,12 @@ export interface BridgeApp extends DetectedApp {
   reason: string | null;
   binary_names: string[];
   notes: string;
+  /**
+   * True when the CLI can resume a conversation itself. The console shows the
+   * continuity hint from this flag instead of guessing, because a fake `--resume`
+   * would make the run fail outright.
+   */
+  supports_resume?: boolean;
 }
 
 export interface WorkspaceInfo {
@@ -393,4 +399,124 @@ export interface PairingStatus {
   expires_in: number;
   claimed_by: string | null;
   locked_seconds?: number;
+}
+
+// ------------------------------------------------ discovery + device pairing
+// Shapes match ``daemon/app/api/discovery.py``. The only response that ever carries a
+// token is ``/pairing/respond`` — and that one belongs to the phone, so no type here
+// has a token field.
+
+export interface DiscoveryPhone {
+  phone_id: string;
+  device_name: string;
+  os: string;
+  app_version: string;
+  ip: string;
+  first_seen: string;
+  last_seen: string;
+  online: boolean;
+  seconds_since_seen: number;
+  paired?: boolean;
+  device_id?: string | null;
+}
+
+export interface PairingChallenge {
+  pair_id: string;
+  phone_id: string;
+  /** Displayed as ``482-910``; the dash is presentation only. */
+  code: string;
+  status: "pending" | "approved" | "rejected" | "expired";
+  expires_at: string;
+  expires_in: number;
+  attempts_left: number;
+  device_name?: string;
+  platform?: string;
+  platform_label?: string;
+}
+
+export interface DiscoveryDevices {
+  phones: DiscoveryPhone[];
+  pending_challenges: PairingChallenge[];
+  paired_count: number;
+  presence_ttl: number;
+  challenge_ttl: number;
+  device_name: string;
+  platform: string;
+  platform_label: string;
+  lan_enabled: boolean;
+}
+
+export interface PairedDevice {
+  device_id: string;
+  phone_id: string;
+  name: string;
+  os: string;
+  app_version: string;
+  created_at: string;
+  last_seen_at: string;
+  revoked: boolean;
+  revoked_at: string | null;
+  online: boolean;
+}
+
+export interface PairedDeviceList {
+  devices: PairedDevice[];
+  count: number;
+  active_count: number;
+}
+
+// ---------------------------------------------------- remote projects / sessions
+
+export interface RemoteProject {
+  project_id: string;
+  id: string;
+  name: string;
+  path: string;
+  default_agent: string | null;
+  status: "ok" | "unavailable";
+  reason?: string;
+  real_path?: string;
+  locked?: boolean;
+  locked_by?: string | null;
+  git?: { branch: string; dirty_count: number } | null;
+  agents: BridgeApp[];
+  available_agents: string[];
+  runnable: boolean;
+  last_session_id: string | null;
+  active_runs?: RunSnapshot[];
+  sessions?: SessionSummary[];
+}
+
+export interface SessionTurn {
+  role: "user" | "agent";
+  text: string;
+  at: string;
+  run_id: string | null;
+  status: string | null;
+}
+
+export interface SessionSummary {
+  session_id: string;
+  project_id: string;
+  agent: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  turn_count: number;
+  last_run_id: string | null;
+}
+
+export interface SessionDetail extends SessionSummary {
+  turns: SessionTurn[];
+  last_run: RunSnapshot | null;
+}
+
+export interface RemoteProjectList {
+  projects: RemoteProject[];
+  count: number;
+  runnable_count: number;
+  agents: BridgeApp[];
+  available_agents: string[];
+  device_name: string;
+  platform: string | null;
 }

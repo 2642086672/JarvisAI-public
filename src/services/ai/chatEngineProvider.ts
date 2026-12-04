@@ -37,10 +37,12 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       { initializeBudgetGuard },
       { OpenAICompatibleAdapter },
       { getStreamFetch },
-      { getMemoryProvider, initializeJmeRuntime },
+      { initializeJmeRuntime },
       { RealChatEngine },
       { createDefaultToolRegistry },
       { resolvePcBridgeConnection },
+      { createUnifiedChatMemoryProvider },
+      { initializeUnifiedMemory },
     ] = await Promise.all([
       import('@/services/repositories/providerRepositoryProvider'),
       import('@/services/repositories/personaRepositoryProvider'),
@@ -52,6 +54,8 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       import('./chatEngine'),
       import('@/services/tools/defaultRegistry'),
       import('@/services/tools/pcBridgeStatusTool'),
+      import('@/services/memory/unifiedChatMemoryProvider'),
+      import('@/services/memory/memoryRuntime'),
     ]);
 
     const [providerRepo, personaRepo, keyStore, budget, streamFetch] =
@@ -72,6 +76,19 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
     // 失败时降级为 null，绝不阻断引擎初始化（SecureStore 不可用等场景）。
     await initializeJmeRuntime().catch(() => undefined);
 
+    // V2-UNIFIED：记忆检索改走统一后端（电脑端内置 JME / 本机 SQLite），
+    // 不再依赖用户手工配好的外部 JME 地址。装配失败返回 null，聊天照常。
+    const unifiedMemory = createUnifiedChatMemoryProvider({
+      getService: async () => {
+        try {
+          const runtime = await initializeUnifiedMemory();
+          return runtime.service;
+        } catch {
+          return null;
+        }
+      },
+    });
+
     engine = new RealChatEngine({
       providerRepo,
       keyStore,
@@ -81,8 +98,8 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       // JB-01：每轮请求前读一次破甲配置。设置页改动写入 SQLite 后，
       // 下一轮对话即刻生效，无需重启引擎或应用。
       jailbreakProvider: () => readJailbreakFromRepo(providerRepo),
-      // JME-6：长期记忆检索入口；未配置时由服务内部降级为 null。
-      memoryProvider: getMemoryProvider(),
+      // V2-UNIFIED：统一记忆检索入口；服务内部已将任何失败降级为 null。
+      memoryProvider: unifiedMemory,
       // AGENT-TOOLS-01：默认工具集；只有联网开关开启时才会下发 tools。
       // 复用 expo/fetch（支持真正的 3xx 与 ReadableStream），测试环境自动回退全局 fetch。
       toolRegistry: createDefaultToolRegistry({

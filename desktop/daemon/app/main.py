@@ -23,7 +23,7 @@ from . import __version__
 from .api import build_api_router
 from .config import ConfigError, ConfigStore
 from .container import DesktopApp
-from .deps import build_auth_dependency
+from .deps import build_auth_dependency, build_console_dependency, build_principal_dependency
 from .errors import ApiError
 from .services.runtime import is_within
 
@@ -80,6 +80,8 @@ def create_app(store: Optional[ConfigStore] = None, desktop: Optional[DesktopApp
     store = store or ConfigStore()
     desktop = desktop or DesktopApp(store)
     auth_dependency = build_auth_dependency(store)
+    principal_dependency = build_principal_dependency(desktop)
+    console_dependency = build_console_dependency(desktop)
 
     app = FastAPI(
         title="Jarvis Desktop V1",
@@ -98,7 +100,7 @@ def create_app(store: Optional[ConfigStore] = None, desktop: Optional[DesktopApp
     app.state.store = store
 
     _register_error_handlers(app)
-    app.include_router(build_api_router(auth_dependency))
+    app.include_router(build_api_router(auth_dependency, principal_dependency, console_dependency))
     _mount_console(app)
 
     @app.on_event("startup")

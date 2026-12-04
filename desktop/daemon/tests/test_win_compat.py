@@ -223,7 +223,7 @@ def test_executable_suffixes_cover_the_shims_npm_produces() -> None:
 def test_allowlist_accepts_real_windows_path_shapes(tmp_path: Path, monkeypatch) -> None:
     """Regression: a POSIX-shaped regex silently disabled the adapter on Windows.
 
-    ``C:\\Users\\ADMINI~1\\...`` (8.3 short name), ``C:\\Program Files\\...`` (space)
+    ``C:\\Users\\<USER>~1\\...`` (8.3 short name), ``C:\\Program Files\\...`` (space)
     and a non-ASCII directory all used to be rejected by a character whitelist, so the
     allowlist *looked* configured while the adapter reported itself as ``disabled``.
     """

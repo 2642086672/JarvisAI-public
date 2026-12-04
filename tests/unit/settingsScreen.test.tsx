@@ -62,7 +62,8 @@ describe('settings screen', () => {
     expect(screen.getByText('外观与主题')).toBeTruthy();
     expect(screen.getByText('语言设置')).toBeTruthy();
     expect(screen.getByText('成本控制设置')).toBeTruthy();
-    expect(screen.getAllByText('记忆管理').length).toBeGreaterThan(0);
+    // 导航行改了名字（「记忆管理」→「记忆」），但它仍然指向同一个真实页面。
+    expect(screen.getAllByText('记忆').length).toBeGreaterThan(0);
     expect(screen.getByText('帮助与支持')).toBeTruthy();
 
     // 未登录时不显示退出登录。

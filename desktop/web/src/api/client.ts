@@ -10,18 +10,25 @@ import type {
   BridgeApp,
   CostLogs,
   CostSummary,
+  DiscoveryDevices,
   Health,
   MemoryItem,
   MemoryList,
   MemoryStatus,
   ModelEntry,
   NetworkCandidates,
+  PairedDeviceList,
+  PairingChallenge,
   PairingQr,
   PairingStatus,
   Provider,
   ProviderList,
+  RemoteProject,
+  RemoteProjectList,
   RunSnapshot,
   RunStatus,
+  SessionDetail,
+  SessionSummary,
   Settings,
   SyncPayload,
   WorkspaceInfo,
@@ -315,6 +322,82 @@ export class ApiClient {
 
   workspaces(): Promise<{ workspaces: WorkspaceInfo[]; count: number }> {
     return this.request("/bridge/workspaces");
+  }
+
+  // --------------------------------------------------------------- discovery
+  //
+  // The console's half of module C: see which phones are on the LAN, mint a
+  // 6-digit code, then poll the decision. The code is shown here *and* pushed to
+  // the phone, so the operator compares the two screens — that comparison is the
+  // security property, not the digits alone.
+  discoveryDevices(): Promise<DiscoveryDevices> {
+    return this.request<DiscoveryDevices>("/discovery/devices");
+  }
+
+  startPairing(phoneId: string): Promise<PairingChallenge> {
+    return this.request<PairingChallenge>("/discovery/pair", {
+      method: "POST",
+      body: JSON.stringify({ phone_id: phoneId }),
+    });
+  }
+
+  pairingChallenge(pairId: string): Promise<PairingChallenge> {
+    return this.request<PairingChallenge>(`/discovery/pair/${encodeURIComponent(pairId)}`);
+  }
+
+  cancelChallenge(pairId: string): Promise<{ cancelled: boolean; pair_id: string }> {
+    return this.request(`/discovery/pair/${encodeURIComponent(pairId)}`, { method: "DELETE" });
+  }
+
+  pairedDevices(): Promise<PairedDeviceList> {
+    return this.request<PairedDeviceList>("/discovery/paired");
+  }
+
+  revokeDevice(deviceId: string): Promise<{ revoked: boolean; device_id: string }> {
+    return this.request(`/discovery/paired/${encodeURIComponent(deviceId)}`, {
+      method: "DELETE",
+    });
+  }
+
+  // ---------------------------------------------------------------- projects
+  remoteProjects(refresh = false): Promise<RemoteProjectList> {
+    return this.request<RemoteProjectList>("/bridge/projects", { query: { refresh } });
+  }
+
+  remoteProject(projectId: string): Promise<RemoteProject> {
+    return this.request<RemoteProject>(`/bridge/projects/${encodeURIComponent(projectId)}`);
+  }
+
+  sendProjectMessage(
+    projectId: string,
+    body: { message: string; session_id?: string; agent?: string },
+  ): Promise<{ session_id: string; project_id: string; agent: string; accepted: boolean; turn_count: number }> {
+    return this.request(`/bridge/projects/${encodeURIComponent(projectId)}/messages`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  sessions(projectId?: string, limit = 20): Promise<{ sessions: SessionSummary[]; count: number }> {
+    return this.request("/bridge/sessions", { query: { project_id: projectId, limit } });
+  }
+
+  session(sessionId: string): Promise<SessionDetail> {
+    return this.request<SessionDetail>(`/bridge/sessions/${encodeURIComponent(sessionId)}`);
+  }
+
+  deleteSession(sessionId: string): Promise<{ deleted: boolean; session_id: string }> {
+    return this.request(`/bridge/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+  }
+
+  runSession(
+    sessionId: string,
+    body: { model?: string; timeout_seconds?: number; require_approval?: boolean } = {},
+  ): Promise<{ session_id: string; project_id: string; agent: string; supports_resume: boolean; run: RunSnapshot }> {
+    return this.request(`/bridge/sessions/${encodeURIComponent(sessionId)}/runs`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
   }
 
   createRun(input: CreateRunInput): Promise<RunSnapshot> {

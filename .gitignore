@@ -99,3 +99,8 @@ desktop/**/audit.jsonl
 desktop/**/secret.key
 desktop/**/config.json
 desktop/**/models.json
+
+# Tauri shell: build output, generated schemas and bundled sidecars (never commit)
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/binaries/

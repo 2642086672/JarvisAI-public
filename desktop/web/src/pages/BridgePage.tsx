@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isActiveStatus } from "../api/client";
-import type { BridgeApp, RunEvent, RunSnapshot, WorkspaceInfo } from "../api/types";
+import type { BridgeApp, RunEvent, RunSnapshot, WorkspaceInfo, WorkspaceSetting } from "../api/types";
 import { useApp } from "../context";
 import { useAsync, usePolling, shortTime } from "../hooks";
 import { Badge, Banner, Card, Empty, Field, Progress, RunStatusBadge, Spinner } from "../components/ui";
@@ -12,6 +12,7 @@ export default function BridgePage() {
 
   const apps = useAsync(() => client.apps(), [], {});
   const workspaces = useAsync(() => client.workspaces(), [], {});
+  const settingsQuery = useAsync(() => client.settings(), [], {});
   const runsQuery = useAsync(() => client.runs(50), [], {});
 
   const [workspaceId, setWorkspaceId] = useState("");
@@ -20,6 +21,10 @@ export default function BridgePage() {
   const [model, setModel] = useState("");
   const [requireApproval, setRequireApproval] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [wsPath, setWsPath] = useState("");
+  const [wsName, setWsName] = useState("");
+  const [wsAgent, setWsAgent] = useState("opencode");
+  const [savingWorkspace, setSavingWorkspace] = useState(false);
 
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [detail, setDetail] = useState<RunSnapshot | null>(null);
@@ -40,7 +45,10 @@ export default function BridgePage() {
   useEffect(() => {
     if (agent) return;
     const firstReady = appList.find((item) => item.available);
-    if (firstReady) setAgent(firstReady.name);
+    if (firstReady) {
+      setAgent(firstReady.name);
+      setWsAgent(firstReady.name);
+    }
   }, [agent, appList]);
 
   usePolling(() => {
@@ -194,6 +202,66 @@ export default function BridgePage() {
 
   const selectedWorkspace = workspaceList.find((item) => item.id === workspaceId);
   const agentInfo = appList.find((item) => item.name === agent);
+  const configuredWorkspaces: WorkspaceSetting[] = settingsQuery.data?.allowed_workspaces ?? [];
+
+  const saveWorkspaces = useCallback(
+    async (next: WorkspaceSetting[], successMessage: string) => {
+      setSavingWorkspace(true);
+      try {
+        await client.updateSettings({ allowed_workspaces: next });
+        await Promise.all([settingsQuery.reload(), workspaces.reload()]);
+        notify("ok", successMessage);
+        return true;
+      } catch (error) {
+        notify("error", (error as Error).message);
+        return false;
+      } finally {
+        setSavingWorkspace(false);
+      }
+    },
+    [client, notify, settingsQuery, workspaces],
+  );
+
+  const addWorkspace = useCallback(
+    async (event: React.FormEvent) => {
+      event.preventDefault();
+      const trimmedPath = wsPath.trim();
+      if (!trimmedPath || savingWorkspace) return;
+      const current = settingsQuery.data?.allowed_workspaces ?? (await client.settings()).allowed_workspaces;
+      if (current.some((item) => item.path.trim().toLowerCase() === trimmedPath.toLowerCase())) {
+        notify("info", "该目录已在授权工作区列表中");
+        return;
+      }
+      const next: WorkspaceSetting[] = [
+        ...current,
+        {
+          id: "",
+          name: wsName.trim(),
+          path: trimmedPath,
+          default_agent: wsAgent || "opencode",
+        },
+      ];
+      const ok = await saveWorkspaces(next, "已添加授权工作区");
+      if (ok) {
+        setWsPath("");
+        setWsName("");
+      }
+    },
+    [client, notify, saveWorkspaces, savingWorkspace, settingsQuery.data, wsAgent, wsName, wsPath],
+  );
+
+  const removeWorkspace = useCallback(
+    async (target: WorkspaceSetting) => {
+      if (savingWorkspace) return;
+      const current = settingsQuery.data?.allowed_workspaces ?? (await client.settings()).allowed_workspaces;
+      const next = current.filter(
+        (item) => !(item.id === target.id && item.path === target.path),
+      );
+      if (workspaceId === target.id) setWorkspaceId("");
+      await saveWorkspaces(next, `已移除工作区 ${target.name || target.path}`);
+    },
+    [client, saveWorkspaces, savingWorkspace, settingsQuery.data, workspaceId],
+  );
 
   return (
     <div className="stack">
@@ -349,6 +417,119 @@ export default function BridgePage() {
           </form>
         </Card>
       </div>
+
+      <Card
+        title="授权工作区管理"
+        hint="仅列表中的绝对路径允许被电脑桥接与手机远程项目访问"
+        actions={
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              settingsQuery.reload();
+              workspaces.reload();
+            }}
+          >
+            刷新
+          </button>
+        }
+      >
+        <div className="stack">
+          <form className="grid" style={{ gridTemplateColumns: "2fr 1fr 1fr auto", alignItems: "end" }} onSubmit={addWorkspace}>
+            <Field label="目录绝对路径" htmlFor="ws-add-path">
+              <input
+                id="ws-add-path"
+                type="text"
+                placeholder="例如：D:\Projects\MyApp"
+                value={wsPath}
+                onChange={(event) => setWsPath(event.target.value)}
+              />
+            </Field>
+            <Field label="显示名称（可选）" htmlFor="ws-add-name">
+              <input
+                id="ws-add-name"
+                type="text"
+                placeholder="留空自动取目录名"
+                value={wsName}
+                onChange={(event) => setWsName(event.target.value)}
+              />
+            </Field>
+            <Field label="默认 App" htmlFor="ws-add-agent">
+              <select id="ws-add-agent" value={wsAgent} onChange={(event) => setWsAgent(event.target.value)}>
+                {appList.length === 0 ? (
+                  <option value="opencode">opencode</option>
+                ) : (
+                  appList.map((item) => (
+                    <option key={item.name} value={item.name}>
+                      {item.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </Field>
+            <button
+              className="btn btn-primary"
+              type="submit"
+              disabled={savingWorkspace || !wsPath.trim()}
+            >
+              {savingWorkspace ? "保存中…" : "添加工作区"}
+            </button>
+          </form>
+
+          {settingsQuery.loading && !settingsQuery.data ? (
+            <Spinner />
+          ) : settingsQuery.error ? (
+            <Banner kind="error">{settingsQuery.error}</Banner>
+          ) : configuredWorkspaces.length === 0 ? (
+            <Empty>尚未授权任何工作区。请在上方输入本机目录的绝对路径后点击「添加工作区」。</Empty>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>名称</th>
+                    <th>目录路径</th>
+                    <th>默认 App</th>
+                    <th>状态</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {configuredWorkspaces.map((item) => {
+                    const live = workspaceList.find((w) => w.id === item.id);
+                    const isLocked = Boolean(live?.locked);
+                    return (
+                      <tr key={`${item.id}-${item.path}`}>
+                        <td><strong>{item.name || item.id}</strong></td>
+                        <td className="mono" style={{ wordBreak: "break-all" }}>{item.path}</td>
+                        <td className="mono">{item.default_agent}</td>
+                        <td>
+                          {live ? (
+                            <Badge kind={live.status === "ok" ? "ok" : "warn"} dot>
+                              {live.status === "ok" ? (isLocked ? "写锁占用中" : "就绪") : (live.reason ?? "不可用")}
+                            </Badge>
+                          ) : (
+                            <Badge kind="neutral">待校验</Badge>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            className="btn btn-danger btn-sm"
+                            type="button"
+                            disabled={savingWorkspace || isLocked}
+                            onClick={() => removeWorkspace(item)}
+                          >
+                            移除
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Card>
 
       <Card
         title="任务队列"

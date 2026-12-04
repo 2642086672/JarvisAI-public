@@ -7,6 +7,7 @@ import type { SegmentedControlOption } from '@/components/ui/SegmentedControl';
 import type { ThemePreference } from '@/types/settings';
 import { JmeSettingsSection } from '@/features/jme/JmeSettingsSection';
 import { PcBridgeSettingsSection } from '@/features/bridge/PcBridgeSettingsSection';
+import { DesktopLinkSection } from '@/features/desktop/DesktopLinkSection';
 import { PairingScanPanel, usePairingDeepLink } from '@/features/pairing/PairingScanPanel';
 import { JAILBREAK_LEVEL_LABELS } from '@/types/jailbreak';
 import { useJailbreakStore } from '@/stores/jailbreakStore';
@@ -54,6 +55,10 @@ export default function SettingsScreen() {
   const personas = usePersonaStore((state) => state.personas);
   const jkgPhase = useJkgStore((state) => state.phase);
   const [webSearchOpen, setWebSearchOpen] = useState(false);
+  // V2-UNIFIED：旧的三个连接入口（JME 地址 / 电脑工作台地址 / 扫码配对）
+  // 不再是主路径。它们仍然可用（有人已经在用二维码那条），但藏在一个显式的
+  // 「高级」开关后面 —— 默认界面上只留一个「接受服务端连接」。
+  const [manualOpen, setManualOpen] = useState(false);
   // DESKTOP-WIN-QR-V1：系统相机扫到 `jarvisai://pair?...` 会直接打开本 App，
   // 这里把该深链接住并交给配对面板自动兑现（码只能用一次，重放会 410）。
   const pairingUri = usePairingDeepLink();
@@ -226,10 +231,27 @@ export default function SettingsScreen() {
         />
       </GroupedSection>
 
-      <JmeSettingsSection />
-      <PcBridgeSettingsSection />
+      <DesktopLinkSection />
 
-      <PairingScanPanel incomingUri={pairingUri} />
+      <GroupedSection
+        footer="平时不需要展开。只有在你要手填地址，或用旧的一次性二维码连接时才用得上。"
+        title="高级连接"
+      >
+        <Row
+          icon={{ name: 'slider.horizontal.3', tone: 'teal' }}
+          onPress={() => setManualOpen((value) => !value)}
+          title="手动配置连接"
+          value={manualOpen ? '收起' : '展开'}
+        />
+      </GroupedSection>
+
+      {manualOpen ? (
+        <>
+          <JmeSettingsSection />
+          <PcBridgeSettingsSection />
+          <PairingScanPanel incomingUri={pairingUri} />
+        </>
+      ) : null}
 
       <WebSearchSettingsModal
         onClose={() => setWebSearchOpen(false)}

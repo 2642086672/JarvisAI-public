@@ -158,6 +158,162 @@ export function setPcBridgeTokenStore(backend: PcBridgeTokenStore | null): void 
   pcBridgeTokenStoreInstance = backend;
 }
 
+/**
+ * V2-UNIFIED 模块 C：局域网配对建立的**桌面端连接**（含设备令牌）。
+ *
+ * 整条连接是一个原子记录，原因很实际：
+ *
+ * - 设备令牌单独存、地址单独存（`pc_bridge.config`）时，两次写之间崩溃会留下
+ *   「有令牌但没地址」或反过来的半截状态，界面只能显示一个无法解释的错误；
+ * - 这条记录要能被整体删除 —— 用户点「断开连接」删的就是它，不能碰到 Provider
+ *   Key、JME 令牌、旧的 PC Bridge 令牌（那三条属于别的连接方式）。
+ *
+ * 令牌明文只在 `respond()` 的响应体里出现过一次，随即落进 Keychain；
+ * 它不进 SQLite、不进日志、不进导航参数、不进任何返回值。
+ *
+ * **watch 通道不在这里**：它是「开关开着」这件事的临时凭证，随手机重新报到而
+ * 换新；持久化它只会留下一条过期的通道，让重开开关时先失败一次。
+ */
+export const DESKTOP_LINK_STORAGE_KEY = 'jarvisai.desktop.link';
+/**
+ * 手机标识。它不是密钥，但必须**跨配对稳定**：电脑端用 `phone_id` 识别
+ * 「同一台手机重新配对」，从而作废旧设备而不是把设备列表塞满。所以它必须
+ * 活得比连接记录长 —— 解绑时不能删。
+ */
+export const PHONE_ID_STORAGE_KEY = 'jarvisai.phone.id';
+
+export interface DesktopLink {
+  /** 电脑端根地址，如 `http://192.168.1.20:7890`。 */
+  baseUrl: string;
+  /** 手机标识：重新配对时电脑端据此作废旧凭证。 */
+  phoneId: string;
+  /** 电脑端签发的设备 ID（公开信息，用于界面显示与解绑）。 */
+  deviceId: string;
+  /** 设备令牌。唯一以明文存在于设备上的凭证。 */
+  deviceToken: string;
+  /** 电脑端的设备名（`MacBook Pro` 之类），仅用于界面显示。 */
+  deviceName: string;
+  /** 配对完成时间（ISO8601）。 */
+  pairedAt: string;
+}
+
+function asText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** 反序列化时逐字段校验：坏数据一律当作「没有连接」，绝不半信半疑地用。 */
+export function parseDesktopLink(raw: string | null): DesktopLink | null {
+  if (raw === null || raw.length === 0) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  const row = parsed as Record<string, unknown>;
+  const link: DesktopLink = {
+    baseUrl: asText(row.baseUrl),
+    phoneId: asText(row.phoneId),
+    deviceId: asText(row.deviceId),
+    deviceToken: asText(row.deviceToken),
+    deviceName: asText(row.deviceName),
+    pairedAt: asText(row.pairedAt),
+  };
+  // ``deviceToken`` 缺了就等于没配对；地址缺了就无路可达。其余字段可以有默认值。
+  if (link.deviceToken.length === 0 || link.baseUrl.length === 0) return null;
+  return link;
+}
+
+export class DesktopLinkStore {
+  constructor(private readonly backend: SecureKeyValueStore) {}
+
+  async saveLink(link: DesktopLink): Promise<void> {
+    const payload: DesktopLink = {
+      baseUrl: link.baseUrl.trim().replace(/\/+$/, ''),
+      phoneId: link.phoneId.trim(),
+      deviceId: link.deviceId.trim(),
+      deviceToken: link.deviceToken.trim(),
+      deviceName: link.deviceName.trim(),
+      pairedAt: link.pairedAt || new Date().toISOString(),
+    };
+    if (payload.deviceToken.length === 0) {
+      throw new Error('设备令牌不能为空。');
+    }
+    if (payload.baseUrl.length === 0) {
+      throw new Error('电脑端地址不能为空。');
+    }
+    await this.backend.setItemAsync(DESKTOP_LINK_STORAGE_KEY, JSON.stringify(payload));
+  }
+
+  async readLink(): Promise<DesktopLink | null> {
+    return parseDesktopLink(await this.backend.getItemAsync(DESKTOP_LINK_STORAGE_KEY));
+  }
+
+  async readDeviceToken(): Promise<string | null> {
+    const link = await this.readLink();
+    return link === null ? null : link.deviceToken;
+  }
+
+  async hasLink(): Promise<boolean> {
+    return (await this.readLink()) !== null;
+  }
+
+  async clearLink(): Promise<void> {
+    await this.backend.deleteItemAsync(DESKTOP_LINK_STORAGE_KEY);
+  }
+
+  /**
+   * 读手机标识；没有就生成并落盘。
+   *
+   * 生成器由调用方注入（生产环境给 `expo-crypto` 的 `randomUUID`），这样本模块
+   * 不依赖原生模块、测试也不用担心随机性。
+   */
+  async ensurePhoneId(generate: () => string): Promise<string> {
+    const existing = await this.backend.getItemAsync(PHONE_ID_STORAGE_KEY);
+    const trimmed = (existing ?? '').trim();
+    if (trimmed.length > 0) return trimmed;
+    const created = generate().trim();
+    if (created.length === 0) {
+      throw new Error('无法生成手机标识。');
+    }
+    await this.backend.setItemAsync(PHONE_ID_STORAGE_KEY, created);
+    return created;
+  }
+
+  /**
+   * 只更新令牌（设备令牌轮换时用）。地址/身份保持不变；没有既有记录时返回
+   * `false` 而不是凭一个裸令牌硬造一条指向未知地址的连接。
+   */
+  async rotateToken(deviceToken: string, deviceId?: string): Promise<boolean> {
+    const current = await this.readLink();
+    if (current === null) return false;
+    await this.saveLink({
+      ...current,
+      deviceToken,
+      deviceId: deviceId !== undefined && deviceId.length > 0 ? deviceId : current.deviceId,
+    });
+    return true;
+  }
+}
+
+let desktopLinkStoreInstance: DesktopLinkStore | null = null;
+
+export async function getDesktopLinkStore(): Promise<DesktopLinkStore> {
+  if (desktopLinkStoreInstance === null) {
+    const secureStore = await import('expo-secure-store');
+    desktopLinkStoreInstance = new DesktopLinkStore(
+      secureStore as unknown as SecureKeyValueStore,
+    );
+  }
+  return desktopLinkStoreInstance;
+}
+
+/** 仅测试使用：替换桌面端连接存储。 */
+export function setDesktopLinkStore(backend: DesktopLinkStore | null): void {
+  desktopLinkStoreInstance = backend;
+}
+
 let secureStoreInstance: SecureKeyStore | null = null;
 
 /**

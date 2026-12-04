@@ -1,0 +1,42 @@
+[package]
+name = "jarvis-desktop"
+version = "2.0.0"
+description = "Jarvis Desktop — lightweight Tauri shell around the local Python core"
+authors = ["JarvisAI"]
+license = "Apache-2.0"
+edition = "2021"
+rust-version = "1.77"
+
+# The binary is what Tauri bundles; `lib` exists so the supervision logic is
+# unit-testable without spinning up a webview.
+[lib]
+name = "jarvis_desktop_lib"
+# Desktop-only build: `rlib` is all `main.rs` needs. The `cdylib` / `staticlib`
+# outputs are mobile-entry artefacts; with the GNU linker their export tables
+# overflow the PE ordinal limit ("export ordinal too large"), so they stay off.
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# Deliberately minimal: process supervision uses `std::process` plus
+# `taskkill`/`killpg`, and the readiness probe is a hand-written HTTP request
+# over `TcpStream`. No HTTP client crate, no shell plugin, no `url` crate.
+# Every extra crate is one more thing a reviewer has to trust inside a signed
+# installer.
+#
+# `single-instance` is the one exception, and it earns its place: two shells
+# racing for port 7890 means the second opens to a blank window with no
+# explanation.
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

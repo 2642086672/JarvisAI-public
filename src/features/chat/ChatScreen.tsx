@@ -22,6 +22,9 @@ import { ChatList } from '@/components/chat/ChatList';
 import { ModelReasoningBar } from '@/components/chat/ModelReasoningBar';
 import { ProjectPickerSheet } from '@/components/chat/ProjectPickerSheet';
 import { ProjectScopeBar } from '@/components/chat/ProjectScopeBar';
+import { RemoteProjectSheet } from '@/components/chat/RemoteProjectSheet';
+import { RemoteRunBanner } from '@/components/chat/RemoteRunBanner';
+import { RemoteTranscript } from '@/components/chat/RemoteTranscript';
 import { WelcomeState } from '@/components/chat/WelcomeState';
 import { useProjectDirectory } from '@/hooks/useProjectDirectory';
 import { Banner, LoadingState } from '@/components/ui';
@@ -30,8 +33,10 @@ import { formatCnyAmount } from '@/services/cost/costCenterMath';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import { useChatStore } from '@/stores/chatStore';
 import { useCostStore } from '@/stores/costStore';
+import { useDesktopLinkStore } from '@/stores/desktopLinkStore';
 import { useJmeStore } from '@/stores/jmeStore';
 import { useJmrStore } from '@/stores/jmrStore';
+import { useRemoteSessionStore } from '@/stores/remoteSessionStore';
 import type { ChatMessage } from '@/types/chat';
 import { copyToClipboard } from '@/utils/clipboard';
 import type { Id } from '@/types/jarvis-contracts';
@@ -86,6 +91,29 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
   const clearCaptureNotice = useChatStore((state) => state.clearCaptureNotice);
   const captureNotice = useChatStore((state) => state.captureNotice);
   const projectDirectory = useProjectDirectory();
+  // V2-UNIFIED 模块 D：远程模式。它的存在不需要另一个页面 —— 同一个聊天框，在远程
+  // 模式下每句话都送到电脑端的 Agent 执行。
+  const remoteProject = useRemoteSessionStore((state) => state.project);
+  const remotePhase = useRemoteSessionStore((state) => state.phase);
+  const remoteTurns = useRemoteSessionStore((state) => state.turns);
+  const remoteRun = useRemoteSessionStore((state) => state.run);
+  const remoteLiveLines = useRemoteSessionStore((state) => state.liveLines);
+  const remoteProgress = useRemoteSessionStore((state) => state.progress);
+  const remoteError = useRemoteSessionStore((state) => state.error);
+  const remoteSessionId = useRemoteSessionStore((state) => state.sessionId);
+  const enterRemoteProject = useRemoteSessionStore((state) => state.enterProject);
+  const sendRemote = useRemoteSessionStore((state) => state.send);
+  const runRemoteTurn = useRemoteSessionStore((state) => state.runTurn);
+  const cancelRemote = useRemoteSessionStore((state) => state.cancel);
+  const approveRemote = useRemoteSessionStore((state) => state.approve);
+  const exitRemote = useRemoteSessionStore((state) => state.exit);
+  const clearRemoteError = useRemoteSessionStore((state) => state.clearError);
+  const desktopDeviceName = useDesktopLinkStore((state) => state.deviceName);
+  const desktopPaired = useDesktopLinkStore((state) => state.paired);
+  const hydrateDesktopLink = useDesktopLinkStore((state) => state.hydrate);
+  const remoteMode = remoteProject !== null;
+  /** 输入框的停止按钮只在该轮真的在跑时出现；发送中也算忙（不能连发）。 */
+  const remoteBusy = remotePhase === 'running' || remotePhase === 'sending';
   // 概览卡只读真实 store：JMR 待审条数与成本快照。未读取到时显示「—」。
   const jmrPending = useJmrStore((state) => state.pendingTotal);
   const costSnapshot = useCostStore((state) => state.snapshot);
@@ -101,6 +129,7 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
   const [conversationPickerOpen, setConversationPickerOpen] = useState(false);
   const [conversationQuery, setConversationQuery] = useState('');
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [remotePickerOpen, setRemotePickerOpen] = useState(false);
 
   const currentConversation = conversations.find(
     (conversation) => conversation.id === currentConversationId,
@@ -167,6 +196,22 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
     if (!isHydrated || isGenerating || isSending) {
       return;
     }
+    // Remote mode: the message goes to the computer's agent, not to a model. The
+    // composer stays the same on purpose — what changes is who executes it, and the
+    // banner above says so. Clearing the draft happens inside the remote store's
+    // optimistic turn, so a failed append puts the text back.
+    if (remoteMode) {
+      setIsSending(true);
+      const text = draft;
+      setDraft('');
+      try {
+        const ok = await sendRemote(text);
+        if (!ok) setDraft(text);
+      } finally {
+        setIsSending(false);
+      }
+      return;
+    }
     setIsSending(true);
     try {
       const result = await sendMessage(draft);
@@ -196,7 +241,32 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
     } finally {
       setIsSending(false);
     }
-  }, [draft, isGenerating, isHydrated, isSending, sendMessage]);
+  }, [draft, isGenerating, isHydrated, isSending, remoteMode, sendMessage, sendRemote]);
+
+  /**
+   * 退出远程模式。
+   *
+   * 有任务在跑时先问一句：那个进程占着电脑端工作区的写锁，并烧真实配额，
+   * 而用户此刻看到的是一个「退出」按钮 —— 不确认就取消，等于替人做了决定。
+   */
+  const handleExitRemote = useCallback(() => {
+    const running = remoteRun !== null && remotePhase === 'running';
+    const confirm = () => {
+      void exitRemote();
+    };
+    if (!running) {
+      confirm();
+      return;
+    }
+    Alert.alert(
+      '退出远程模式？',
+      '电脑上还有任务正在执行。退出会取消这一轮，会话本身仍保存在电脑上。',
+      [
+        { text: '继续执行', style: 'cancel' },
+        { text: '退出并取消', style: 'destructive', onPress: confirm },
+      ],
+    );
+  }, [exitRemote, remotePhase, remoteRun]);
 
   const handleSuggestion = (suggestion: string) => {
     setDraft(suggestion);
@@ -316,15 +386,22 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
       />
 
       {/*
-        MCE-01B：会话项目作用域。绑定后记忆检索/捕获都限定在该项目，
-        未绑定时提供「关联项目」入口。
+        V2-UNIFIED：同一个胶囊承担两个模式。远程模式必须一眼可辨 —— 同样一个输入框，
+        本地是问模型，远程是让电脑上的 Agent 真的改文件。
       */}
       <View style={styles.scopeRow}>
         <ProjectScopeBar
-          projectId={currentConversation?.projectId ?? null}
-          projectName={currentConversation?.projectName ?? null}
+          mode={remoteMode ? 'remote' : 'local'}
+          projectId={remoteMode ? remoteProject?.project_id ?? null : currentConversation?.projectId ?? null}
+          projectName={remoteMode ? remoteProject?.name ?? null : currentConversation?.projectName ?? null}
+          onExitRemote={remoteMode ? handleExitRemote : undefined}
           onOpenPicker={() => {
             if (!isHydrated) {
+              return;
+            }
+            if (remoteMode || desktopPaired) {
+              // 已配对时默认给「远程项目」：这是用户装了电脑端之后真正想要的那件事。
+              setRemotePickerOpen(true);
               return;
             }
             setProjectPickerOpen(true);
@@ -378,7 +455,49 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
           </View>
         ) : null}
 
-        {!isHydrated ? (
+        {remoteMode ? (
+          <View style={styles.remoteBannerWrap}>
+            <RemoteRunBanner
+              deviceName={desktopDeviceName}
+              onApprove={(approvalId, decision) => {
+                void approveRemote(approvalId, decision);
+              }}
+              onCancel={() => {
+                void cancelRemote();
+              }}
+              onExit={handleExitRemote}
+              onRunTurn={() => {
+                void runRemoteTurn();
+              }}
+              phase={remotePhase}
+              progress={remoteProgress}
+              projectName={remoteProject?.name ?? '远程项目'}
+              run={remoteRun}
+            />
+            {remoteError !== null ? (
+              <Banner
+                message={remoteError}
+                onAction={clearRemoteError}
+                actionLabel="关闭"
+                title="远程会话"
+                variant="danger"
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+        {remoteMode ? (
+          <RemoteTranscript
+            emptyHint={
+              remoteSessionId === null
+                ? `在「${remoteProject?.name ?? '远程项目'}」里说一句话，电脑上的 Agent 会接着做。`
+                : '这一轮还没有输出。'
+            }
+            liveLines={remoteLiveLines}
+            loading={remotePhase === 'loading'}
+            turns={remoteTurns}
+          />
+        ) : !isHydrated ? (
           <LoadingState label="正在加载本地会话…" />
         ) : messages.length === 0 ? (
           <ScrollView
@@ -409,7 +528,12 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
         {isHydrated ? (
           <CaptureNoticeBar
             notice={
-              captureNotice !== null &&
+              // Remote turns are never captured into local memory: the desktop owns
+              // that conversation, and a capture notice here would promise a write
+              // that does not happen.
+              remoteMode
+                ? null
+                : captureNotice !== null &&
               captureNotice.conversationId === currentConversationId
                 ? captureNotice
                 : null
@@ -419,7 +543,11 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
           />
         ) : null}
 
-        {isHydrated ? (
+        {/*
+          远程模式里模型与思考强度不适用：跑的是电脑端的 CLI，模型由那一边的
+          adapter 决定。把本地模型选择器留着，用户会以为选了就能生效。
+        */}
+        {isHydrated && !remoteMode ? (
           <ModelReasoningBar
             modelName={selection?.modelName ?? null}
             onChangeReasoningEffort={setReasoningEffort}
@@ -435,12 +563,12 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
         {isHydrated ? (
           <ChatComposer
             bottomInset={standalone ? insets.bottom : 0}
-            isGenerating={isGenerating || isSending}
+            isGenerating={remoteMode ? remoteBusy : isGenerating || isSending}
             onChangeText={setDraft}
             onSend={() => {
               void handleSend();
             }}
-            onStop={stopGeneration}
+            onStop={remoteMode ? () => { void cancelRemote(); } : stopGeneration}
             ref={composerRef}
             value={draft}
           />
@@ -475,6 +603,26 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
             : []
         }
         visible={projectPickerOpen}
+      />
+
+      <RemoteProjectSheet
+        currentProjectId={remoteProject?.project_id ?? null}
+        onClose={() => setRemotePickerOpen(false)}
+        onOpenMemoryScope={() => {
+          setRemotePickerOpen(false);
+          setProjectPickerOpen(true);
+          void projectDirectory.reload();
+        }}
+        onSelect={(project) => {
+          setRemotePickerOpen(false);
+          // 同一个项目里每句话都要发到电脑上，所以这里直接把模式切过去。
+          // 进入前先保证配对信息在内存里：热重启后第一帧可能还没 hydrate。
+          void (async () => {
+            await hydrateDesktopLink();
+            await enterRemoteProject(project);
+          })();
+        }}
+        visible={remotePickerOpen}
       />
 
       <Modal
@@ -615,6 +763,12 @@ const styles = StyleSheet.create({
   },
   welcomeContent: {
     flexGrow: 1,
+  },
+  remoteBannerWrap: {
+    gap: spacing.sm,
+    paddingBottom: spacing.xs,
+    paddingHorizontal: spacing.page,
+    paddingTop: spacing.xs,
   },
   errorBanner: {
     paddingHorizontal: spacing.page,

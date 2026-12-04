@@ -90,10 +90,10 @@ def resolve_db_path(configured: Optional[str]) -> Path:
 def read_only_uri(path: Path) -> str:
     """A ``mode=ro`` URI that sqlite3 accepts on POSIX *and* on Windows.
 
-    ``file:C:\\Users\\me\\.cc-switch\\cc-switch.db?mode=ro`` is rejected by the
+    ``file:<DRIVE>:\\<HOME>\\.cc-switch\\cc-switch.db?mode=ro`` is rejected by the
     sqlite3 URI parser (a drive letter looks like a scheme), so the path is
     converted through :meth:`pathlib.Path.as_uri`, which yields the canonical
-    ``file:///C:/Users/me/...`` form on Windows and ``file:///home/me/...`` on POSIX.
+    ``file:///<DRIVE>:/<HOME>/...`` form on Windows and ``file:///<HOME>/...`` on POSIX.
     The query string is preserved so the connection stays read-only.
     """
     resolved = Path(path).expanduser()

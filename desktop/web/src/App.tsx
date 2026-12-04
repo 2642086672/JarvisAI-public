@@ -3,13 +3,15 @@ import { ApiClient, getToken, setToken } from "./api/client";
 import type { Health } from "./api/types";
 import BridgePage from "./pages/BridgePage";
 import CostPage from "./pages/CostPage";
+import DevicesPage from "./pages/DevicesPage";
 import MemoryPage from "./pages/MemoryPage";
 import ModelsPage from "./pages/ModelsPage";
+import ProjectsPage from "./pages/ProjectsPage";
 import PairingPanel from "./components/PairingPanel";
 import { AppContext, type ToastKind } from "./context";
 import { Badge, Modal } from "./components/ui";
 
-type PageKey = "bridge" | "memory" | "cost" | "models";
+type PageKey = "projects" | "devices" | "bridge" | "memory" | "cost" | "models";
 
 /** macOS / Windows share one console; the sidebar label follows the real daemon. */
 const PLATFORM_LABEL: Record<string, string> = {
@@ -19,6 +21,20 @@ const PLATFORM_LABEL: Record<string, string> = {
 };
 
 const PAGES: { key: PageKey; label: string; icon: string; title: string; subtitle: string }[] = [
+  {
+    key: "projects",
+    label: "远程项目",
+    icon: "◆",
+    title: "远程项目",
+    subtitle: "选项目、选 Agent、多轮续接 —— 手机端「远程项目」看到的就是这些",
+  },
+  {
+    key: "devices",
+    label: "设备配对",
+    icon: "⇄",
+    title: "设备配对",
+    subtitle: "局域网发现手机、6 位核对码、设备令牌签发与解除",
+  },
   {
     key: "bridge",
     label: "电脑桥接",
@@ -59,7 +75,7 @@ export default function App() {
   const [tokenReady, setTokenReady] = useState<boolean>(() => Boolean(getToken()));
   const [tokenInput, setTokenInput] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
-  const [page, setPage] = useState<PageKey>("bridge");
+  const [page, setPage] = useState<PageKey>("projects");
   const [health, setHealth] = useState<Health | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [pairingOpen, setPairingOpen] = useState(false);
@@ -228,6 +244,8 @@ export default function App() {
             </div>
           </div>
 
+          {page === "projects" && <ProjectsPage />}
+          {page === "devices" && <DevicesPage />}
           {page === "bridge" && <BridgePage />}
           {page === "memory" && <MemoryPage />}
           {page === "cost" && <CostPage />}

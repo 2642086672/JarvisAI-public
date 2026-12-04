@@ -167,6 +167,9 @@ class AdapterInfo:
     reason: Optional[str] = None
     binary_names: Tuple[str, ...] = ()
     notes: str = ""
+    #: True when the CLI can resume a conversation itself. Surfaced in the project
+    #: picker so the phone never promises continuity it cannot get.
+    supports_resume: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -179,6 +182,7 @@ class AdapterInfo:
             "reason": self.reason,
             "binary_names": list(self.binary_names),
             "notes": self.notes,
+            "supports_resume": self.supports_resume,
         }
 
 
@@ -207,6 +211,11 @@ class BaseAdapter:
     binary_names: Tuple[str, ...] = ()
     version_args: Tuple[str, ...] = ("--version",)
     notes: str = ""
+    #: True when the CLI can *itself* resume a previous conversation, so a caller
+    #: may pass ``session_id``/``resume`` through ``RunOptions.extra``. Adapters
+    #: that do not declare it are driven with a folded transcript instead — the
+    #: remote-chat layer must never pretend continuity it cannot deliver.
+    supports_resume: bool = False
 
     # ----------------------------------------------------------------- discover
     def resolve_binary(self) -> Optional[str]:
@@ -251,6 +260,7 @@ class BaseAdapter:
                 reason="本机未安装该 CLI",
                 binary_names=self.binary_names,
                 notes=self.notes,
+                supports_resume=self.supports_resume,
             )
         version = self.read_version(binary)
         return AdapterInfo(
@@ -263,6 +273,7 @@ class BaseAdapter:
             reason=None,
             binary_names=self.binary_names,
             notes=self.notes,
+            supports_resume=self.supports_resume,
         )
 
     def is_available(self) -> bool:

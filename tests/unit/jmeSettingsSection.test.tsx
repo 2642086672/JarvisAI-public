@@ -61,6 +61,15 @@ const SAFE_AREA_METRICS = {
   insets: { bottom: 34, left: 0, right: 0, top: 59 },
 };
 
+/**
+ * V2-UNIFIED：默认界面上只留「接受服务端连接」一个开关，旧的 JME / PC Bridge /
+ * 扫码配对入口都收进「高级连接」。所以凡是要断言那些控件的用例，必须先把折
+ * 叠区展开 —— 这是产品有意的分层，不是控件消失。
+ */
+async function expandAdvanced(): Promise<void> {
+  await fireEvent.press(screen.getByText('手动配置连接'));
+}
+
 describe('settings JME section', () => {
   beforeEach(() => {
     useJmeStore.getState().reset();
@@ -82,6 +91,7 @@ describe('settings JME section', () => {
         <SettingsScreen />
       </SafeAreaProvider>,
     );
+    await expandAdvanced();
 
     expect(screen.getByText('长期记忆 · JME')).toBeTruthy();
     expect(screen.getByText('启用 JME')).toBeTruthy();
@@ -100,6 +110,7 @@ describe('settings JME section', () => {
         <SettingsScreen />
       </SafeAreaProvider>,
     );
+    await expandAdvanced();
 
     const enabledSwitch = screen.getByLabelText('启用 JME');
     fireSwitchValueChange(enabledSwitch, 'valueChange', true);
@@ -116,6 +127,7 @@ describe('settings JME section', () => {
         <SettingsScreen />
       </SafeAreaProvider>,
     );
+    await expandAdvanced();
 
     await fireEvent.changeText(
       screen.getByLabelText('JME API Token'),
@@ -136,6 +148,7 @@ describe('settings JME section', () => {
         <SettingsScreen />
       </SafeAreaProvider>,
     );
+    await expandAdvanced();
 
     const enabledSwitch = screen.getByLabelText('启用 JME');
     fireSwitchValueChange(enabledSwitch, 'valueChange', true);

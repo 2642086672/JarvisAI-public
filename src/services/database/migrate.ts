@@ -9,8 +9,9 @@ import {
   V007_CONVERSATION_PROJECT_COLUMNS,
   v007AddColumnSql,
 } from './migrations/v007ConversationProject';
+import { V008_REQUIRED_TABLES, V008_UNIFIED_MEMORY_SQL } from './migrations/v008UnifiedMemory';
 
-export const CURRENT_SCHEMA_VERSION = 7;
+export const CURRENT_SCHEMA_VERSION = 8;
 
 const REQUIRED_TABLES = [
   'conversations',
@@ -19,6 +20,8 @@ const REQUIRED_TABLES = [
   'models',
   'api_usage_logs',
   'personas',
+  'jme_memories',
+  'jme_pending_sync',
 ] as const;
 
 export class DatabaseMigrationError extends Error {
@@ -144,12 +147,29 @@ export async function migrate(db: SqlDb): Promise<number> {
     await db.getAllAsync<{ name: string }>('PRAGMA table_info(conversations)')
   ).map((column) => column.name);
   const needsConversationProjectStep =
-    currentVersion < CURRENT_SCHEMA_VERSION ||
+    currentVersion < 7 ||
     V007_CONVERSATION_PROJECT_COLUMNS.some(
       (column) => !existingColumns.includes(column),
     );
 
-  if (pendingSteps.length > 0 || needsConversationProjectStep) {
+  // v008 只 CREATE IF NOT EXISTS，因此同样先探测：
+  // 「版本号已到 8 但表被手工删了」的库也能自愈，而无需降版本号。
+  const existingTables = new Set(
+    (
+      await db.getAllAsync<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      )
+    ).map((row) => row.name),
+  );
+  const needsUnifiedMemoryStep =
+    currentVersion < 8 ||
+    V008_REQUIRED_TABLES.some((table) => !existingTables.has(table));
+
+  if (
+    pendingSteps.length > 0 ||
+    needsConversationProjectStep ||
+    needsUnifiedMemoryStep
+  ) {
     try {
       await db.withTransactionAsync(async () => {
         for (const sql of pendingSteps) {
@@ -157,6 +177,9 @@ export async function migrate(db: SqlDb): Promise<number> {
         }
         if (needsConversationProjectStep) {
           await applyConversationProjectStep(db);
+        }
+        if (needsUnifiedMemoryStep) {
+          await db.execAsync(V008_UNIFIED_MEMORY_SQL);
         }
         await db.execAsync(
           `PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};`,
