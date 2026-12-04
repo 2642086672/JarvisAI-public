@@ -7,6 +7,7 @@ import type { SegmentedControlOption } from '@/components/ui/SegmentedControl';
 import type { ThemePreference } from '@/types/settings';
 import { JmeSettingsSection } from '@/features/jme/JmeSettingsSection';
 import { PcBridgeSettingsSection } from '@/features/bridge/PcBridgeSettingsSection';
+import { PairingScanPanel, usePairingDeepLink } from '@/features/pairing/PairingScanPanel';
 import { JAILBREAK_LEVEL_LABELS } from '@/types/jailbreak';
 import { useJailbreakStore } from '@/stores/jailbreakStore';
 import { spacing, typography } from '@/constants/theme';
@@ -53,6 +54,9 @@ export default function SettingsScreen() {
   const personas = usePersonaStore((state) => state.personas);
   const jkgPhase = useJkgStore((state) => state.phase);
   const [webSearchOpen, setWebSearchOpen] = useState(false);
+  // DESKTOP-WIN-QR-V1：系统相机扫到 `jarvisai://pair?...` 会直接打开本 App，
+  // 这里把该深链接住并交给配对面板自动兑现（码只能用一次，重放会 410）。
+  const pairingUri = usePairingDeepLink();
 
   useEffect(() => {
     void authHydrate();
@@ -151,7 +155,7 @@ export default function SettingsScreen() {
         <Row
           icon={{ name: 'books.vertical.fill', tone: 'purple' }}
           onPress={() => router.navigate('/(tabs)/memory')}
-          title="记忆管理"
+          title="记忆"
         />
         <Row
           icon={{ name: 'info.circle.fill', tone: 'blue' }}
@@ -224,6 +228,8 @@ export default function SettingsScreen() {
 
       <JmeSettingsSection />
       <PcBridgeSettingsSection />
+
+      <PairingScanPanel incomingUri={pairingUri} />
 
       <WebSearchSettingsModal
         onClose={() => setWebSearchOpen(false)}

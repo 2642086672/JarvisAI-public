@@ -196,9 +196,16 @@ export function PcBridgeWorkbench() {
         />
         {notConfigured ? (
           <Row
+            onPress={() => router.push('/pair')}
+            title="扫码同步电脑设置"
+            value="用电脑上的二维码自动填写"
+          />
+        ) : null}
+        {notConfigured ? (
+          <Row
             onPress={() => router.back()}
             title="前往设置"
-            value="填写地址与令牌"
+            value="手动填写地址与令牌"
           />
         ) : null}
         {workspaces.length === 0 ? (
