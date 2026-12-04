@@ -39,12 +39,12 @@ export default function RootLayout() {
           options={{ presentation: 'modal', title: '会话' }}
         />
         <Stack.Screen name="about" options={{ title: '关于 JarvisAI' }} />
+        <Stack.Screen name="pair" options={{ title: '扫码配对' }} />
         <Stack.Screen name="licenses" options={{ title: '开源许可' }} />
         <Stack.Screen name="jailbreak" options={{ title: '破甲模式' }} />
         <Stack.Screen name="account" options={{ title: '账户与安全' }} />
         <Stack.Screen name="register" options={{ title: '注册' }} />
         <Stack.Screen name="users" options={{ title: '用户管理' }} />
-        <Stack.Screen name="pair" options={{ title: '扫码配对' }} />
       </Stack>
     </SafeAreaProvider>
   );

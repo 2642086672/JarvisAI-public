@@ -74,3 +74,28 @@ Thumbs.db
 
 # Local asset backups
 assets/_backup_logo_*/
+
+# ---------------------------------------------------------------------------
+# Jarvis Desktop V1 (desktop/) — runtime artifacts, dependencies and builds.
+# Secrets and local state live in ~/.jarvis-desktop, never in the repo.
+# ---------------------------------------------------------------------------
+desktop/daemon/.venv/
+desktop/web/node_modules/
+desktop/web/dist/
+desktop/web/.vite/
+desktop/**/__pycache__/
+desktop/**/*.py[cod]
+desktop/**/.pytest_cache/
+desktop/**/.mypy_cache/
+desktop/**/.ruff_cache/
+desktop/**/*.db
+desktop/**/*.db-wal
+desktop/**/*.db-shm
+desktop/**/*.sqlite
+desktop/**/*.sqlite3
+desktop/**/*.env
+desktop/**/*.log
+desktop/**/audit.jsonl
+desktop/**/secret.key
+desktop/**/config.json
+desktop/**/models.json

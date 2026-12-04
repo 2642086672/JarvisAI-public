@@ -19,6 +19,13 @@ const EXCLUDED_DIRS = new Set([
   '.cache',
   'tmp',
   'temp',
+  // Virtualenvs are installed dependencies, not project source: gitignored, never
+  // committed, and full of upstream library code with `token = ...` patterns. Scanning
+  // them reported 900+ findings for third-party packages and buried the real answer.
+  // Only the virtualenv itself is excluded: `__pycache__` stays in scope because a
+  // .pyc must still be reported as [allowlisted-binary-extension], not silently skipped.
+  '.venv',
+  'venv',
 ]);
 
 // Binary formats are skipped by extension, never by directory. The list is
