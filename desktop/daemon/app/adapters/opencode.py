@@ -9,9 +9,46 @@ ever hardcoded.
 """
 from __future__ import annotations
 
-from typing import List, Optional
+import glob
+import os
+import re
+import sys
+from typing import List, Optional, Tuple
 
 from .base import BaseAdapter, RunOptions, resolve_executable
+
+_VERSION_NUM_RE = re.compile(r"\d+")
+
+
+def _version_sort_key(path: str) -> Tuple[int, ...]:
+    parent = os.path.basename(os.path.dirname(path))
+    nums = [int(part) for part in _VERSION_NUM_RE.findall(parent)]
+    return tuple(nums)
+
+
+def _macos_desktop_opencode_cli() -> Optional[str]:
+    """Prefer the OpenCode Desktop bundled CLI on macOS so its version matches ``opencode.db``."""
+    if sys.platform != "darwin":
+        return None
+    home = os.environ.get("HOME") or os.path.expanduser("~")
+    pattern = os.path.join(
+        home,
+        "Library",
+        "Application Support",
+        "ai.opencode.desktop",
+        "cli",
+        "*",
+        "opencode-cli",
+    )
+    matches = [
+        p
+        for p in glob.glob(pattern)
+        if os.path.isfile(p) and os.access(p, os.X_OK)
+    ]
+    if not matches:
+        return None
+    matches.sort(key=_version_sort_key, reverse=True)
+    return matches[0]
 
 
 class OpencodeAdapter(BaseAdapter):
@@ -22,7 +59,7 @@ class OpencodeAdapter(BaseAdapter):
     notes = "opencode run <message…>，在本机会话内以非交互方式执行"
 
     def resolve_binary(self) -> Optional[str]:
-        return resolve_executable(self.binary_names)
+        return _macos_desktop_opencode_cli() or resolve_executable(self.binary_names)
 
     def build_command(self, prompt: str, workspace: str, options: RunOptions) -> List[str]:
         argv = ["opencode", "run"]

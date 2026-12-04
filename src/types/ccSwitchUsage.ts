@@ -32,6 +32,7 @@ export interface CcSwitchTotals {
   outputTokens: number;
   cacheReadTokens: number;
   cacheCreationTokens: number;
+  totalTokens?: number;
 }
 
 export interface CcSwitchAppBreakdown {
@@ -57,6 +58,11 @@ export interface CcSwitchDailyPoint {
   date: string;
   requestCount: number;
   totalCostUsd: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheCreationTokens?: number;
+  totalTokens?: number;
 }
 
 export interface CcSwitchSummary {
@@ -64,6 +70,8 @@ export interface CcSwitchSummary {
   reason: CcSwitchAvailabilityReason | null;
   /** 服务端回显的统计天数（已钳制 1..90）。 */
   days: number;
+  startDate?: string | null;
+  endDate?: string | null;
   currency: 'USD';
   /** 服务端统计时刻（ISO 字符串）；缺失为 null。 */
   asOf: string | null;
@@ -130,6 +138,13 @@ export interface MergedDailyPoint {
   mobileCny: number;
   pcCny: number;
   totalCny: number;
+  mobileTokens?: number;
+  pcTokens?: number;
+  totalTokens?: number;
+  mobileInputTokens?: number;
+  mobileOutputTokens?: number;
+  pcInputTokens?: number;
+  pcOutputTokens?: number;
 }
 
 export interface CostScopeView {

@@ -148,3 +148,32 @@ def test_summary_never_reads_settings_config(cc_db: Path, monkeypatch: pytest.Mo
     summary = build_summary(cc_db, days=30)
     assert summary["available"] is True
     assert "encrypted-blob" not in json.dumps(summary)
+
+
+def test_bridge_cc_switch_compat_routes(store_with_cc) -> None:
+    """Mobile PcBridgeClient compatibility aliases expose summary/logs with device-safe fields."""
+    from fastapi.testclient import TestClient
+    from app.container import DesktopApp
+    from app.main import create_app
+
+    desktop = DesktopApp(store_with_cc)
+    minted = desktop.devices.pair(phone_id="phone-cost-1", name="Test Phone", os_name="ios")
+    device_headers = {"Authorization": f"Bearer {minted['token']}"}
+
+    with TestClient(create_app(store_with_cc, desktop=desktop)) as client:
+        res_summary = client.get("/api/v1/bridge/usage/cc-switch/summary?days=30", headers=device_headers)
+        assert res_summary.status_code == 200, res_summary.text
+        body = res_summary.json()
+        assert body["available"] is True
+        assert body["currency"] == "USD"
+        assert "range_usd" in body["totals"]
+        assert "today_usd" in body["totals"]
+        assert "month_usd" in body["totals"]
+
+        res_logs = client.get("/api/v1/bridge/usage/cc-switch/logs?limit=10", headers=device_headers)
+        assert res_logs.status_code == 200, res_logs.text
+        logs_body = res_logs.json()
+        assert logs_body["available"] is True
+        assert len(logs_body["items"]) == 2
+        assert isinstance(logs_body["items"][0]["created_at"], int)
+        assert "SENTINEL_SECRET_DO_NOT_LEAK" not in res_logs.text

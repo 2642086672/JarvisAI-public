@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Jarvis Desktop V1 — one-command start for Windows.
 
@@ -284,8 +284,7 @@ if ($BindHost -ne '127.0.0.1' -and $BindHost -ne 'localhost' -and $BindHost -ne 
 }
 
 if ($Token) {
-    Say "控制台令牌（也保存在 $TokenPath）："
-    Write-Host "    $Token" -ForegroundColor White
+    Say "控制台令牌已保存至：$TokenPath（请按需本地查看，勿公开分享）"
 }
 Say "健康检查：Invoke-RestMethod $LocalUrl/api/v1/health"
 

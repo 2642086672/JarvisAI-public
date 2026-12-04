@@ -5,10 +5,11 @@ V1 不依赖 Rust / Xcode 重型编译，单命令即启，后续可无缝套壳
 
 ```
 desktop/
-├── daemon/    FastAPI 后台（桥接引擎 / JME 代理 / CC Switch 成本 / 模型注册表 / 扫码配对）
-├── web/       Vite + React + TS 控制台（Bridge / Memory / Cost / Models / Pairing）
-├── mac/       一键启动、停止、LaunchAgent、托盘状态
-└── win/       一键启动、停止、状态查看、Windows 端到端自检
+├── daemon/     FastAPI 后台（桥接引擎 / JME 代理 / CC Switch 成本 / 模型注册表 / 扫码配对）
+├── web/        Vite + React + TS 控制台（Bridge / Memory / Cost / Models / Pairing）
+├── src-tauri/  Tauri 2 桌面壳
+├── mac/        一键启动、停止、LaunchAgent、托盘状态
+└── win/        一键启动、停止、状态查看、Windows 端到端自检
 ```
 
 平台差异（Windows 与 macOS）只在三层出现，其余代码完全共用：
@@ -29,6 +30,9 @@ desktop/
 ```bash
 # 第一次（自动建 venv、装依赖、构建前端、后台启动并打开浏览器）
 ./desktop/mac/start-mac.sh
+
+# 允许同 Wi-Fi 手机局域网发现与配对（监听 0.0.0.0）
+./desktop/mac/start-mac.sh --lan
 
 # 指定端口（默认 7890）
 ./desktop/mac/start-mac.sh --port 17890

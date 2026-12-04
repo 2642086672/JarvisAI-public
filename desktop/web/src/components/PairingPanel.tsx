@@ -230,6 +230,12 @@ export default function PairingPanel(props: { onClose?: () => void }) {
             手机需要与本机处于同一 Wi-Fi（或同一 Tailscale 网络）。二维码只含
             <strong> 180 秒一次性配对码</strong>，不含任何长期令牌。
           </>
+        ) : platform === "darwin" ? (
+          <>
+            守护进程当前只监听回环地址，手机无法直连。请用{" "}
+            <code className="inline">./desktop/mac/start-mac.sh --lan</code> 启动（监听{" "}
+            <code className="inline">0.0.0.0</code>），或改用 Tailscale 后重启。
+          </>
         ) : (
           <>
             守护进程当前只监听回环地址，手机无法直连。请用{" "}

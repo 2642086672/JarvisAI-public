@@ -307,6 +307,62 @@ function mobileDayMap(mobile: CostCenterSnapshot | null): Map<string, number> {
   return map;
 }
 
+type TokenDayBucket = { input: number; output: number; total: number };
+
+function addTokenBucket(
+  map: Map<string, TokenDayBucket>,
+  key: string,
+  input: number,
+  output: number,
+  total: number,
+): void {
+  const prev = map.get(key);
+  if (prev === undefined) {
+    map.set(key, { input, output, total });
+    return;
+  }
+  prev.input += input;
+  prev.output += output;
+  prev.total += total;
+}
+
+function mobileTokenDayMap(mobile: CostCenterSnapshot | null): Map<string, TokenDayBucket> {
+  const map = new Map<string, TokenDayBucket>();
+  for (const record of mobile?.records ?? []) {
+    const ms = Number(record.createdAt);
+    if (!Number.isFinite(ms)) {
+      continue;
+    }
+    const input = safeCount(record.inputTokens);
+    const output = safeCount(record.outputTokens);
+    addTokenBucket(map, localDayKey(ms), input, output, input + output);
+  }
+  return map;
+}
+
+function pcTokenDayMap(cc: CcSwitchSummary | null): Map<string, TokenDayBucket> {
+  const map = new Map<string, TokenDayBucket>();
+  if (cc === null || !cc.available) {
+    return map;
+  }
+  for (const point of cc.dailyTrend) {
+    const key = typeof point.date === 'string' ? point.date.trim() : '';
+    if (key.length === 0) {
+      continue;
+    }
+    const input = safeCount(point.inputTokens);
+    const output = safeCount(point.outputTokens);
+    const cacheRead = safeCount(point.cacheReadTokens);
+    const cacheCreation = safeCount(point.cacheCreationTokens);
+    const total =
+      point.totalTokens !== undefined
+        ? safeCount(point.totalTokens)
+        : input + output + cacheRead + cacheCreation;
+    addTokenBucket(map, key, input, output, total);
+  }
+  return map;
+}
+
 function pcDayMap(cc: CcSwitchSummary | null, rate: number): Map<string, number> {
   const map = new Map<string, number>();
   if (cc === null || !cc.available) {
@@ -385,17 +441,35 @@ export function mergeCostOverview(
   };
 
   const pcByDay = pcDayMap(cc, rate);
-  const dates = [...new Set([...mobileByDay.keys(), ...pcByDay.keys()])].sort((a, b) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
+  const mobileTokensByDay = mobileTokenDayMap(mobile);
+  const pcTokensByDay = pcTokenDayMap(cc);
+  const dates = [
+    ...new Set([
+      ...mobileByDay.keys(),
+      ...pcByDay.keys(),
+      ...mobileTokensByDay.keys(),
+      ...pcTokensByDay.keys(),
+    ]),
+  ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const dailyTrend: MergedDailyPoint[] = dates.map((date) => {
     const mobileCny = roundCny(mobileByDay.get(date) ?? 0);
     const pcCny = roundCny(pcByDay.get(date) ?? 0);
+    const mTok = mobileTokensByDay.get(date);
+    const pTok = pcTokensByDay.get(date);
+    const mobileTokens = mTok?.total ?? 0;
+    const pcTokens = pTok?.total ?? 0;
     return {
       date,
       mobileCny,
       pcCny,
       totalCny: roundCny(mobileCny + pcCny),
+      mobileTokens,
+      pcTokens,
+      totalTokens: mobileTokens + pcTokens,
+      mobileInputTokens: mTok?.input ?? 0,
+      mobileOutputTokens: mTok?.output ?? 0,
+      pcInputTokens: pTok?.input ?? 0,
+      pcOutputTokens: pTok?.output ?? 0,
     };
   });
 
@@ -542,7 +616,10 @@ export function mergeLedgerItems(
 
 /** sync / ledger 需要的最小客户端能力（便于测试注入假实现）。 */
 export interface CcSwitchClientLike {
-  getCcSwitchSummary(days?: number): Promise<CcSwitchSummary>;
+  getCcSwitchSummary(
+    days?: number,
+    options?: { startDate?: string; endDate?: string },
+  ): Promise<CcSwitchSummary>;
   getCcSwitchLogs(limit?: number, appType?: string | null): Promise<CcSwitchLogs>;
 }
 
@@ -592,28 +669,39 @@ export function ccSwitchErrorMessage(error: unknown): string {
 }
 
 /**
- * 默认客户端解析：pc-bridge 地址（app_settings）+ SecureStore 令牌。
+ * 默认客户端解析：优先读取 pc-bridge 地址（app_settings）+ SecureStore 令牌；
+ * 若未配置则回退使用 V2 已配对电脑端（DesktopLinkStore 设备令牌）。
  * 任一缺失或读取失败都返回 null（= 未配置），绝不抛。
  */
 async function resolveDefaultCcSwitchClient(): Promise<CcSwitchClientLike | null> {
   try {
-    const [{ getPcBridgeTokenStore }, repositories] = await Promise.all([
+    const [{ getDesktopLinkStore, getPcBridgeTokenStore }, repositories] = await Promise.all([
       import('@/services/security/apiKeyStore'),
       import('@/services/repositories/providerRepositoryProvider'),
     ]);
     const tokenStore = await getPcBridgeTokenStore();
     const token = await tokenStore.readPcBridgeToken();
-    if (token === null) {
-      return null;
+    if (token !== null) {
+      const repository =
+        repositories.getProviderRepository() ??
+        (await repositories.initializeProviderRepository());
+      const config = await repository.getPcBridgeConfig();
+      if (config !== null && config.baseUrl.trim().length > 0) {
+        return new PcBridgeClient({ baseUrl: config.baseUrl, token });
+      }
     }
-    const repository =
-      repositories.getProviderRepository() ??
-      (await repositories.initializeProviderRepository());
-    const config = await repository.getPcBridgeConfig();
-    if (config === null || config.baseUrl.trim().length === 0) {
-      return null;
+    const desktopLink = await (await getDesktopLinkStore()).readLink();
+    if (
+      desktopLink !== null &&
+      desktopLink.baseUrl.trim().length > 0 &&
+      desktopLink.deviceToken.trim().length > 0
+    ) {
+      return new PcBridgeClient({
+        baseUrl: desktopLink.baseUrl,
+        token: desktopLink.deviceToken,
+      });
     }
-    return new PcBridgeClient({ baseUrl: config.baseUrl, token });
+    return null;
   } catch {
     return null;
   }
@@ -649,6 +737,7 @@ export function failedSyncResult(
 export async function syncCcSwitchUsage(
   days: number = DEFAULT_SYNC_DAYS,
   deps: CcSwitchSyncDeps = {},
+  options?: { startDate?: string; endDate?: string },
 ): Promise<CcSwitchSyncResult> {
   const now = deps.now ?? Date.now;
   const fetchedAt = now();
@@ -664,7 +753,7 @@ export async function syncCcSwitchUsage(
   }
 
   try {
-    const summary = await client.getCcSwitchSummary(normalizedDays);
+    const summary = await client.getCcSwitchSummary(normalizedDays, options);
     if (!summary.available) {
       return failedSyncResult(
         'unavailable',

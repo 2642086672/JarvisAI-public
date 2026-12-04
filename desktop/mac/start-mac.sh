@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Jarvis Desktop V1 — one-command start for macOS.
 #
-#   ./start-mac.sh                 # 检查环境 → 建 venv → 建前端 → 后台启动 → 打开控制台
-#   ./start-mac.sh --foreground    # 前台运行（LaunchAgent 使用）
-#   ./start-mac.sh --rebuild       # 强制重新构建前端
-#   ./start-mac.sh --port 17890    # 指定端口
-#   ./start-mac.sh --no-open       # 不自动打开浏览器
+#   ./desktop/mac/start-mac.sh                 # 检查环境 → 建 venv → 建前端 → 后台启动 → 打开控制台
+#   ./desktop/mac/start-mac.sh --foreground    # 前台运行（LaunchAgent 使用）
+#   ./desktop/mac/start-mac.sh --lan           # 允许同一 Wi-Fi 局域网手机发现并配对（监听 0.0.0.0）
+#   ./desktop/mac/start-mac.sh --rebuild       # 强制重新构建前端
+#   ./desktop/mac/start-mac.sh --port 17890    # 指定端口
+#   ./desktop/mac/start-mac.sh --no-open       # 不自动打开浏览器
 #
 # 所有运行产物都放在 ~/.jarvis-desktop（权限 0600/0700），不进入仓库、不上传 Git。
 set -euo pipefail
@@ -22,15 +23,17 @@ HOST="127.0.0.1"
 FOREGROUND=0
 OPEN_BROWSER=1
 REBUILD=0
+ALLOW_LAN="${JARVIS_DESKTOP_ALLOW_LAN:-0}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --foreground) FOREGROUND=1; shift ;;
     --no-open) OPEN_BROWSER=0; shift ;;
     --rebuild) REBUILD=1; shift ;;
+    --lan) ALLOW_LAN=1; shift ;;
     --port) PORT="${2:?--port 需要参数}"; shift 2 ;;
     --help|-h)
-      sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0 ;;
     *) echo "未知参数: $1" >&2; exit 2 ;;
   esac
@@ -96,6 +99,12 @@ export JARVIS_DESKTOP_HOME="${JARVIS_HOME}"
 export JARVIS_DESKTOP_PORT="${PORT}"
 export JARVIS_DESKTOP_LOG_LEVEL="${JARVIS_DESKTOP_LOG_LEVEL:-info}"
 
+if [[ "${ALLOW_LAN}" == "1" ]]; then
+  export JARVIS_DESKTOP_ALLOW_LAN=1
+  export JARVIS_DESKTOP_BIND_HOST="0.0.0.0"
+  say "已开启局域网监听（0.0.0.0:${PORT}），同一 Wi-Fi 下的手机可发现并配对此 Mac"
+fi
+
 wait_for_health() {
   local url="http://${HOST}:${PORT}/api/v1/health"
   local i
@@ -133,8 +142,7 @@ fi
 URL="http://${HOST}:${PORT}"
 say "守护进程已就绪：${URL}"
 if [[ -f "${JARVIS_HOME}/token" ]]; then
-  say "控制台令牌（也保存在 ~/.jarvis-desktop/token）："
-  printf '    %s\n' "$(cat "${JARVIS_HOME}/token")"
+  say "控制台令牌已保存至：${JARVIS_HOME}/token（权限 0600，请按需本地查看，勿公开分享）"
 fi
 say "健康检查：curl -s ${URL}/api/v1/health"
 if [[ "${OPEN_BROWSER}" -eq 1 ]]; then

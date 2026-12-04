@@ -154,10 +154,17 @@ class Run:
 
 
 class BridgeEngine:
-    def __init__(self, store, registry: Optional[AdapterRegistry] = None, audit=None) -> None:
+    def __init__(
+        self,
+        store,
+        registry: Optional[AdapterRegistry] = None,
+        audit=None,
+        models=None,
+    ) -> None:
         self.store = store
         self.registry = registry or AdapterRegistry()
         self.audit = audit
+        self.models = models
         self._cond = threading.Condition()
         self._runs: Dict[str, Run] = {}
         self._locks: Dict[str, str] = {}
@@ -463,6 +470,21 @@ class BridgeEngine:
             self._threads[run.id] = thread
         thread.start()
 
+    def _child_env_overrides(self) -> Optional[Dict[str, str]]:
+        if self.models is None:
+            return None
+        try:
+            secrets = self.models.provider_env_secrets()
+        except Exception:
+            return None
+        if not secrets:
+            return None
+        merged = dict(os.environ)
+        for key, value in secrets.items():
+            if value and not merged.get(key):
+                merged[key] = value
+        return merged
+
     def _execute(self, run: Run) -> None:
         """Spawn, stream, and *always* derive the exit event from ``wait()``."""
         with self._cond:
@@ -475,6 +497,7 @@ class BridgeEngine:
                 run.prompt,
                 run.workspace_path,
                 RunOptions(model=run.model, extra=dict(run.adapter_options)),
+                env=self._child_env_overrides(),
             )
         except (AdapterError, OSError, ValueError) as exc:
             with self._cond:

@@ -25,7 +25,7 @@ import { Badge, Banner, Card, Empty, Spinner, Stat } from "../components/ui";
 type Phase = "idle" | "pending" | "approved" | "rejected" | "expired";
 
 export default function DevicesPage() {
-  const { client, notify } = useApp();
+  const { client, health, notify } = useApp();
   const devices = useAsync<DiscoveryDevices>(() => client.discoveryDevices(), []);
   const paired = useAsync(() => client.pairedDevices(), []);
   const [challenge, setChallenge] = useState<PairingChallenge | null>(null);
@@ -154,9 +154,18 @@ export default function DevicesPage() {
 
       {devices.data && !devices.data.lan_enabled && (
         <Banner kind="warn">
-          守护进程当前只监听回环地址，手机在 Wi-Fi 上找不到它。请用{" "}
-          <code className="inline">start-win.ps1</code> 启动，或设置{" "}
-          <code className="inline">JARVIS_DESKTOP_ALLOW_LAN=1</code> 后重启，再让手机重新打开开关。
+          {health?.platform === "darwin" ? (
+            <>
+              守护进程当前只监听回环地址，手机在 Wi-Fi 上找不到它。请用{" "}
+              <code className="inline">./desktop/mac/start-mac.sh --lan</code> 重启，再让手机重新打开开关。
+            </>
+          ) : (
+            <>
+              守护进程当前只监听回环地址，手机在 Wi-Fi 上找不到它。请用{" "}
+              <code className="inline">start-win.ps1</code> 启动，或设置{" "}
+              <code className="inline">JARVIS_DESKTOP_ALLOW_LAN=1</code> 后重启，再让手机重新打开开关。
+            </>
+          )}
         </Banner>
       )}
 

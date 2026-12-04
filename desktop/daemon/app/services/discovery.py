@@ -262,8 +262,14 @@ class DiscoveryService:
                 last_seen=now,
             )
             self._presences[phone] = presence
-            self._events.setdefault(phone, deque(maxlen=MAX_EVENTS))
+            # A fresh announce starts a new watch session; clear stale events and
+            # expire any leftover pending challenge so reconnecting with since=0
+            # never replays old pairing prompts.
+            self._events[phone] = deque(maxlen=MAX_EVENTS)
             self._seq.setdefault(phone, 0)
+            for challenge in self._challenges.values():
+                if challenge.phone_id == phone and challenge.status == "pending":
+                    challenge.status = "expired"
             self._emit_locked(
                 phone,
                 "welcome",
@@ -525,15 +531,16 @@ class DiscoveryService:
                 challenge.status = "rejected"
                 self._spent[challenge.pair_id] = now
                 raise DiscoveryError(429, "pairing_too_many_attempts", "核对码错误次数过多，请重新发起配对")
-            if not codes_match(challenge.digits, code):
-                challenge.attempts += 1
-                self._log(
-                    "discovery.pair.bad_code",
-                    pair_id=challenge.pair_id,
-                    phone_id=phone,
-                    attempts=challenge.attempts,
-                )
-                raise DiscoveryError(401, "pairing_code_invalid", "核对码不正确")
+            if verdict == "approve" or str(code or "").strip():
+                if not codes_match(challenge.digits, code):
+                    challenge.attempts += 1
+                    self._log(
+                        "discovery.pair.bad_code",
+                        pair_id=challenge.pair_id,
+                        phone_id=phone,
+                        attempts=challenge.attempts,
+                    )
+                    raise DiscoveryError(401, "pairing_code_invalid", "核对码不正确")
 
             challenge.attempts += 1
             challenge.decided_at = now

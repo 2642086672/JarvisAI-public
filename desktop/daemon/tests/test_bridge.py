@@ -413,3 +413,42 @@ def test_cancel_response_is_deterministic(bridge: TestClient) -> None:
     # And the lock is free immediately, so a new run can start.
     again = _start(bridge, "ok 取消后立刻再来一个")
     assert _wait_state(bridge, again["run_id"], TERMINAL)["status"] == "completed"
+
+
+def test_opencode_prefers_macos_desktop_bundled_cli(tmp_path: Path, monkeypatch) -> None:
+    """On macOS, prefer the OpenCode Desktop bundled CLI over an older PATH binary."""
+    from app.adapters import opencode as opencode_module
+
+    monkeypatch.setattr(opencode_module.sys, "platform", "darwin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    cli_root = tmp_path / "Library" / "Application Support" / "ai.opencode.desktop" / "cli"
+    old_cli = cli_root / "1.19.6-x64" / "opencode-cli"
+    new_cli = cli_root / "2.4.2-x64" / "opencode-cli"
+    for item in (old_cli, new_cli):
+        item.parent.mkdir(parents=True, exist_ok=True)
+        item.write_text("#!/bin/sh\necho opencode\n", encoding="utf-8")
+        item.chmod(0o755)
+
+    path_bin = tmp_path / "bin"
+    path_bin.mkdir()
+    path_opencode = path_bin / "opencode"
+    path_opencode.write_text("#!/bin/sh\necho old\n", encoding="utf-8")
+    path_opencode.chmod(0o755)
+    monkeypatch.setenv("PATH", str(path_bin))
+
+    assert opencode_module.OpencodeAdapter().resolve_binary() == str(new_cli)
+
+
+def test_bridge_injects_model_registry_api_keys(engine_env: DesktopApp, monkeypatch) -> None:
+    """Web-configured provider keys flow into bridge subprocess env unless explicitly overridden."""
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "explicit-openai-key")
+
+    engine_env.models.update_provider("deepseek", {"api_key": "ds-secret-from-web"})
+    engine_env.models.update_provider("openai", {"api_key": "oa-secret-from-web"})
+
+    env = engine_env.engine._child_env_overrides()
+    assert env is not None
+    assert env["DEEPSEEK_API_KEY"] == "ds-secret-from-web"
+    assert env["OPENAI_API_KEY"] == "explicit-openai-key"

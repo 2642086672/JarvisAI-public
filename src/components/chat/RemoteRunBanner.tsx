@@ -47,14 +47,14 @@ function isActive(run: RemoteRun | null): boolean {
 }
 
 export function RemoteRunBanner({
-  projectName,
+  projectName: _projectName,
   deviceName,
   phase,
   run,
   progress,
   onRunTurn,
   onCancel,
-  onExit,
+  onExit: _onExit,
   onApprove,
 }: RemoteRunBannerProps) {
   const theme = useColorTheme();
@@ -76,30 +76,21 @@ export function RemoteRunBanner({
       testID="remote-run-banner"
     >
       <View style={styles.topRow}>
-        <View style={styles.topText}>
-          <Text numberOfLines={1} style={[styles.title, { color: theme.colors.text }]}>
-            远程 · {projectName}
-          </Text>
-          <Text numberOfLines={1} style={[styles.subtitle, { color: theme.colors.textSecondary }]}>
-            {deviceName ?? '电脑端'} · {statusLabel}
-            {duration}
-            {exitLabel}
-          </Text>
-        </View>
-        <Pressable
-          accessibilityLabel="退出远程模式"
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={onExit}
-          style={({ pressed }) => [
-            styles.exitButton,
-            { borderColor: theme.colors.separator },
-            pressed && styles.pressed,
-          ]}
-          testID="remote-exit"
-        >
-          <Text style={[styles.exitText, { color: theme.colors.textSecondary }]}>退出</Text>
-        </Pressable>
+        <Text numberOfLines={1} style={[styles.subtitle, { color: theme.colors.textSecondary }]}>
+          {deviceName ?? '电脑端'} · {statusLabel}
+          {duration}
+          {exitLabel}
+        </Text>
+        {active && !awaiting ? (
+          <Pressable
+            accessibilityLabel="取消本轮执行"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onCancel}
+          >
+            <Text style={[styles.cancel, { color: theme.colors.danger }]}>取消</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       {awaiting && run !== null && run.approval_id !== null ? (
@@ -145,20 +136,10 @@ export function RemoteRunBanner({
         </View>
       ) : null}
 
-      {active && !awaiting ? (
-        <View style={styles.liveRow}>
-          <Text numberOfLines={1} style={[styles.progress, { color: theme.colors.textTertiary }]}>
-            {progress ?? '正在读取输出…'}
-          </Text>
-          <Pressable
-            accessibilityLabel="取消本轮执行"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={onCancel}
-          >
-            <Text style={[styles.cancel, { color: theme.colors.danger }]}>取消</Text>
-          </Pressable>
-        </View>
+      {active && !awaiting && progress ? (
+        <Text numberOfLines={1} style={[styles.progress, { color: theme.colors.textTertiary }]}>
+          {progress}
+        </Text>
       ) : null}
 
       {run === null && phase === 'ready' ? (
@@ -189,7 +170,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.small,
     flex: 1,
     justifyContent: 'center',
-    minHeight: 40,
+    minHeight: 36,
     paddingHorizontal: spacing.md,
   },
   approval: {
@@ -208,33 +189,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   container: {
-    borderRadius: radii.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  exitButton: {
     borderRadius: radii.small,
     borderWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-  },
-  exitText: {
-    ...typography.footnote,
-    fontWeight: '600',
-  },
-  liveRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: spacing.sm,
+    paddingVertical: 6,
   },
   pressed: {
     opacity: 0.7,
   },
   progress: {
     ...typography.caption,
-    flex: 1,
   },
   rejectAction: {
     borderWidth: StyleSheet.hairlineWidth,
@@ -244,18 +209,11 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     ...typography.caption,
-  },
-  title: {
-    ...typography.subheadline,
-    fontWeight: '600',
+    flex: 1,
   },
   topRow: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: spacing.sm,
-  },
-  topText: {
-    flex: 1,
-    minWidth: 0,
   },
 });

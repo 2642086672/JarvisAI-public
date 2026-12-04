@@ -478,6 +478,37 @@ class ModelRegistry:
                 return env_key
             return self._vault.decrypt(provider.get("api_key_enc"))
 
+    def provider_env_secrets(self) -> Dict[str, str]:
+        """Return ``{ENV_NAME: secret}`` for enabled providers so bridge CLIs can use web-configured keys."""
+        standard_env_by_id = {
+            "anthropic": "ANTHROPIC_API_KEY",
+            "openai": "OPENAI_API_KEY",
+            "deepseek": "DEEPSEEK_API_KEY",
+            "gemini": "GEMINI_API_KEY",
+            "google": "GEMINI_API_KEY",
+        }
+        out: Dict[str, str] = {}
+        with self._lock:
+            for provider in self._data.get("providers", []):
+                if not provider.get("enabled", True):
+                    continue
+                secret = self._vault.decrypt(provider.get("api_key_enc")) or resolve_env_secret(
+                    provider.get("api_key_env")
+                )
+                if not secret:
+                    continue
+                pid = str(provider.get("id") or "").strip().lower()
+                api_type = str(provider.get("api_type") or "").strip().lower()
+                env_name = str(provider.get("api_key_env") or "").strip()
+                if env_name and ENV_NAME_RE.match(env_name):
+                    out.setdefault(env_name, secret)
+                std_name = standard_env_by_id.get(pid)
+                if not std_name and api_type == "anthropic":
+                    std_name = "ANTHROPIC_API_KEY"
+                if std_name:
+                    out.setdefault(std_name, secret)
+        return out
+
     def audit_snapshot(self) -> Dict[str, Any]:
         with self._lock:
             return {

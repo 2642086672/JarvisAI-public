@@ -38,7 +38,7 @@ class DesktopApp:
             self.store.home / "jme" / "embedded.db", audit=self.audit
         )
         self.models = ModelRegistry(self.store)
-        self.engine = BridgeEngine(self.store, self.registry, audit=self.audit)
+        self.engine = BridgeEngine(self.store, self.registry, audit=self.audit, models=self.models)
         self.pairing = PairingService(audit=self.audit)
         #V2-UNIFIED module C: LAN discovery + desktop-initiated pairing. The
         # device registry holds the credentials those pairings mint; it is the

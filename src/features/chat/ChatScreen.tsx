@@ -765,10 +765,10 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   remoteBannerWrap: {
-    gap: spacing.sm,
+    gap: spacing.xs,
     paddingBottom: spacing.xs,
     paddingHorizontal: spacing.page,
-    paddingTop: spacing.xs,
+    paddingTop: 0,
   },
   errorBanner: {
     paddingHorizontal: spacing.page,

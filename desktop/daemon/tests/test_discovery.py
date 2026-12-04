@@ -644,3 +644,36 @@ def test_device_public_dict_never_exposes_the_digest(tmp_path: Path) -> None:
     assert "token_hash" not in entry
     assert "token" not in entry
     assert entry["revoked"] is False
+
+
+def test_reannounce_clears_stale_pairing_challenges_and_events(api: TestClient) -> None:
+    """Reconnecting the phone app (new announce + since=0) must never replay old challenges."""
+    first_token = announce(api)["watch_token"]
+    challenge = start_pair(api)
+    first_poll = api.get(
+        "/api/v1/discovery/events",
+        params={"phone_id": "phone-abc", "watch_token": first_token, "timeout": 0},
+    ).json()
+    assert any(ev["type"] == "pairing_request" for ev in first_poll["events"])
+
+    # Simulate phone app restarting/reconnecting Expo and calling announce + poll(since=0).
+    second_token = announce(api)["watch_token"]
+    second_poll = api.get(
+        "/api/v1/discovery/events",
+        params={"phone_id": "phone-abc", "watch_token": second_token, "since": 0, "timeout": 0},
+    ).json()
+    assert [ev["type"] for ev in second_poll["events"]] == ["welcome"]
+
+    status = api.get(f"/api/v1/discovery/pair/{challenge['pair_id']}", headers=headers(api)).json()
+    assert status["status"] == "expired"
+
+
+def test_reject_without_code_is_accepted(api: TestClient) -> None:
+    """A phone dismissing/rejecting a challenge with its watch_token needs no 6-digit code."""
+    token = announce(api)["watch_token"]
+    challenge = start_pair(api)
+    res = respond(api, token, challenge["pair_id"], "", decision="reject")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["approved"] is False
+    assert body["rejected"] is True

@@ -199,8 +199,11 @@ def test_windows_candidates_are_expanded_from_the_environment(monkeypatch) -> No
     assert any(item.lower().endswith(".cmd") for item in candidates)
 
 
-def test_product_specific_roots_do_not_leak_to_other_binaries() -> None:
+def test_product_specific_roots_do_not_leak_to_other_binaries(monkeypatch) -> None:
     """``claude`` must never resolve to the OpenCode desktop binary."""
+    monkeypatch.setenv("LOCALAPPDATA", r"D:\fake-local")
+    monkeypatch.setenv("APPDATA", r"D:\fake-roaming")
+    monkeypatch.setenv("USERPROFILE", r"D:\fake-profile")
     assert "opencode" in WINDOWS_BINARY_ROOTS
     opencode_roots = WINDOWS_BINARY_ROOTS["opencode"]
     assert any("opencode-cli" in root for root in opencode_roots)
@@ -233,11 +236,13 @@ def test_allowlist_accepts_real_windows_path_shapes(tmp_path: Path, monkeypatch)
     spaced.mkdir()
     target = spaced / "agent.cmd"
     target.write_text("@echo off\r\necho hi\r\n", encoding="utf-8")
+    target.chmod(0o755)
 
     unicode_dir = tmp_path / "中文目录"
     unicode_dir.mkdir()
     unicode_target = unicode_dir / "助手.cmd"
     unicode_target.write_text("@echo off\r\necho hi\r\n", encoding="utf-8")
+    unicode_target.chmod(0o755)
 
     monkeypatch.setenv(ALLOWLIST_ENV, f"{target},{unicode_target}")
     assert len(allowlist()) == 2
@@ -262,6 +267,7 @@ def test_allowlist_ignores_entries_that_do_not_exist(tmp_path: Path, monkeypatch
 
     real = tmp_path / "real.cmd"
     real.write_text("@echo off\r\n", encoding="utf-8")
+    real.chmod(0o755)
 
     monkeypatch.setenv(ALLOWLIST_ENV, f"{tmp_path / 'ghost.cmd'},{real}")
     assert resolved_allowlist() == [str(real)]

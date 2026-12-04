@@ -69,7 +69,10 @@ def service(clock: Clock) -> PairingService:
 
 
 @pytest.fixture()
-def desktop(store) -> DesktopApp:
+def desktop(store, monkeypatch: pytest.MonkeyPatch) -> DesktopApp:
+    import sys
+
+    monkeypatch.setattr(sys, "platform", "win32")
     store.set_jme_token(SENTINEL_TOKEN)
     store.update({"device_name": "Windows-PC", "listen_port": 17890})
     return DesktopApp(store)

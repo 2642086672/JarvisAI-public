@@ -9,6 +9,7 @@
  * 说的话」，混排会让用户以为那是已经完成的回答。跑完由服务端折成一条正式轮次，
  * 这块区域随之清空 —— 界面上不会出现「同一句话说两遍」。
  */
+import { useRef, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LoadingState } from '@/components/ui';
 import { radii, spacing, typography } from '@/constants/theme';
@@ -27,7 +28,12 @@ const MAX_LIVE_LINES = 400;
 
 export function RemoteTranscript({ turns, liveLines, loading, emptyHint }: RemoteTranscriptProps) {
   const theme = useColorTheme();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const visibleLines = liveLines.length > MAX_LIVE_LINES ? liveLines.slice(-MAX_LIVE_LINES) : liveLines;
+
+  const scrollToLatest = () => {
+    scrollRef.current?.scrollToEnd({ animated: false });
+  };
 
   if (loading && turns.length === 0) {
     return <LoadingState label="正在读取电脑端的会话…" />;
@@ -44,7 +50,11 @@ export function RemoteTranscript({ turns, liveLines, loading, emptyHint }: Remot
   return (
     <ScrollView
       contentContainerStyle={styles.content}
+      keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
+      onContentSizeChange={scrollToLatest}
+      onLayout={scrollToLatest}
+      ref={scrollRef}
       showsVerticalScrollIndicator={false}
       testID="remote-transcript"
     >
@@ -123,6 +133,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   content: {
+    paddingBottom: spacing.md,
     paddingHorizontal: spacing.page,
     paddingTop: spacing.md,
   },
