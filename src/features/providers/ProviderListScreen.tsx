@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import {
@@ -14,6 +14,7 @@ import { spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import { formatMicroCny } from '@/services/budget/budgetGuard';
 import { serviceTypeLabel } from '@/services/providers/providerCatalog';
+import { syncModelsWithDesktop } from '@/services/providers/modelSyncService';
 import { useProviderStore } from '@/stores/providerStore';
 
 function budgetTone(level: string): 'info' | 'warning' | 'danger' {
@@ -54,6 +55,24 @@ export function ProviderListScreen() {
   const error = useProviderStore((state) => state.error);
   const hydrate = useProviderStore((state) => state.hydrate);
   const setProviderEnabled = useProviderStore((state) => state.setProviderEnabled);
+  const [syncingDesktop, setSyncingDesktop] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+
+  const handleSyncWithDesktop = async () => {
+    setSyncingDesktop(true);
+    setSyncNotice(null);
+    const result = await syncModelsWithDesktop({ force: true });
+    setSyncingDesktop(false);
+    if (result.skipped && result.reason === 'not_paired') {
+      setSyncNotice('当前未配对电脑端，请先在设置中配对后同步。');
+    } else if (result.offline) {
+      setSyncNotice('电脑端暂不可达，连接恢复后会自动同步。');
+    } else if (result.ok) {
+      setSyncNotice(`已与电脑端同步（${result.providerCount ?? 0} 个服务商 · ${result.modelCount ?? 0} 个模型）。`);
+    } else {
+      setSyncNotice('同步失败，请稍后重试。');
+    }
+  };
 
   useEffect(() => {
     void hydrate();
@@ -115,7 +134,7 @@ export function ProviderListScreen() {
           >
             <View style={styles.empty}>
               <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
-                还没有配置任何服务商。点击下方“添加服务商”，先从预设开始。
+                还没有配置任何服务商。点击下方“添加服务商”，手动添加自定义 Provider。
               </Text>
             </View>
             <Row
@@ -213,6 +232,23 @@ export function ProviderListScreen() {
             title="添加服务商"
             variant="secondary"
           />
+          <View style={{ height: spacing.sm }} />
+          <Button
+            disabled={syncingDesktop}
+            onPress={() => void handleSyncWithDesktop()}
+            title={syncingDesktop ? '同步中…' : '立即同步'}
+            variant="secondary"
+          />
+          {syncNotice !== null ? (
+            <Text
+              style={[
+                styles.testHintText,
+                { color: theme.colors.textSecondary, marginTop: spacing.xs },
+              ]}
+            >
+              {syncNotice}
+            </Text>
+          ) : null}
         </View>
       </Screen>
     </>

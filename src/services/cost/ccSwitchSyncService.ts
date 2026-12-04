@@ -53,11 +53,11 @@ export const DEFAULT_CC_SWITCH_SYNC_SETTINGS: CcSwitchSyncSettings = {
 
 /** 固定文案（绝不拼接地址、令牌或服务端原文）。 */
 export const CC_SWITCH_MESSAGES = {
-  notConfigured: '尚未配置电脑工作台地址或令牌。',
-  unauthorized: '电脑工作台鉴权失败，请重新填写令牌。',
-  timeout: '连接电脑工作台超时，请确认 Bridge 是否运行。',
-  unreachable: '无法连接电脑工作台，请确认地址与网络。',
-  invalidResponse: '电脑工作台返回了无法识别的数据。',
+  notConfigured: '尚未连接电脑端，请先在设置页打开「接受服务端连接」。',
+  unauthorized: '电脑端鉴权失败，请重新配对连接。',
+  timeout: '连接电脑端超时，请确认电脑端服务是否运行。',
+  unreachable: '无法连接电脑端，请确认手机与电脑在同一局域网。',
+  invalidResponse: '电脑端返回了无法识别的数据。',
   network: '同步电脑端用量失败，请稍后重试。',
   disabled: '电脑端用量同步已关闭。',
   dbNotFound: '电脑端未找到 CC Switch 数据库。',
@@ -669,27 +669,12 @@ export function ccSwitchErrorMessage(error: unknown): string {
 }
 
 /**
- * 默认客户端解析：优先读取 pc-bridge 地址（app_settings）+ SecureStore 令牌；
- * 若未配置则回退使用 V2 已配对电脑端（DesktopLinkStore 设备令牌）。
- * 任一缺失或读取失败都返回 null（= 未配置），绝不抛。
+ * 默认客户端解析：统一读取一键连接电脑端（DesktopLinkStore 设备令牌）。
+ * 未配对或读取失败都返回 null（= 未连接），绝不抛。
  */
 async function resolveDefaultCcSwitchClient(): Promise<CcSwitchClientLike | null> {
   try {
-    const [{ getDesktopLinkStore, getPcBridgeTokenStore }, repositories] = await Promise.all([
-      import('@/services/security/apiKeyStore'),
-      import('@/services/repositories/providerRepositoryProvider'),
-    ]);
-    const tokenStore = await getPcBridgeTokenStore();
-    const token = await tokenStore.readPcBridgeToken();
-    if (token !== null) {
-      const repository =
-        repositories.getProviderRepository() ??
-        (await repositories.initializeProviderRepository());
-      const config = await repository.getPcBridgeConfig();
-      if (config !== null && config.baseUrl.trim().length > 0) {
-        return new PcBridgeClient({ baseUrl: config.baseUrl, token });
-      }
-    }
+    const { getDesktopLinkStore } = await import('@/services/security/apiKeyStore');
     const desktopLink = await (await getDesktopLinkStore()).readLink();
     if (
       desktopLink !== null &&

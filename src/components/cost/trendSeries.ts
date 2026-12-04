@@ -40,7 +40,7 @@ export function buildTrendPoints(
   anchor.setHours(0, 0, 0, 0);
 
   let start = anchor;
-  let count = days === 'custom' ? 7 : days;
+  let count: number = days === 'custom' ? 7 : days;
 
   if (days === 'custom' && customRange) {
     const parsedStart = parseLocalDay(customRange.startDate);

@@ -31,6 +31,8 @@ export interface UnifiedMemory {
   updatedAt: string;
   /** 仅本机有未同步变更时为 true。 */
   pendingSync?: boolean;
+  /** 服务端增量同步序号（仅拉取/对账使用）。 */
+  syncSeq?: number;
 }
 
 export interface MemorySearchOptions {
@@ -170,6 +172,8 @@ export function mapMemoryRow(raw: unknown): UnifiedMemory | null {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : fallback;
   };
+  const seqRaw = Number(row.sync_seq);
+  const syncSeq = Number.isFinite(seqRaw) && seqRaw >= 0 ? Math.trunc(seqRaw) : undefined;
   return {
     id,
     content,
@@ -180,6 +184,7 @@ export function mapMemoryRow(raw: unknown): UnifiedMemory | null {
     status: text(row.status) ?? 'ACTIVE',
     createdAt: text(row.created_at) ?? '',
     updatedAt: text(row.updated_at) ?? '',
+    ...(syncSeq !== undefined ? { syncSeq } : {}),
   };
 }
 

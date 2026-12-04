@@ -383,4 +383,177 @@ describe('sync orchestration', () => {
     await service(remote).syncPendingChanges();
     expect(pushed[0]).toMatchObject({ id: created.id, deleted: true });
   });
+
+  it('performs initial full pull from since_seq=0 and advances jme_last_pulled_seq', async () => {
+    const requestedSinceSeqs: Array<number | undefined> = [];
+    const remote = remoteStub({
+      listMemories: async (opts?: { sinceSeq?: number | null }) => {
+        requestedSinceSeqs.push(opts?.sinceSeq ?? undefined);
+        return {
+          items: [
+            {
+              id: 'r1',
+              content: '桌面记忆一',
+              summary: null,
+              memoryType: 'SEMANTIC',
+              importance: 5,
+              confidence: 0.8,
+              status: 'ACTIVE',
+              createdAt: '2026-12-01T00:00:00Z',
+              updatedAt: '2026-12-01T00:00:00Z',
+              syncSeq: 1,
+            },
+            {
+              id: 'r2',
+              content: '桌面记忆二',
+              summary: null,
+              memoryType: 'PROFILE',
+              importance: 7,
+              confidence: 0.9,
+              status: 'ACTIVE',
+              createdAt: '2026-12-01T00:01:00Z',
+              updatedAt: '2026-12-01T00:01:00Z',
+              syncSeq: 2,
+            },
+          ],
+          total: 2,
+          degraded: false,
+        };
+      },
+    });
+
+    expect(await local.getLastPulledSeq()).toBe(0);
+    await service(remote).syncWithDesktop();
+
+    expect(requestedSinceSeqs).toEqual([0]);
+    expect(await local.getLastPulledSeq()).toBe(2);
+    const localPage = await local.listMemories();
+    expect(localPage.total).toBe(2);
+    expect((await local.getStatus()).pendingSyncCount).toBe(0);
+  });
+
+  it('pulls only incremental changes using jme_last_pulled_seq on subsequent syncs', async () => {
+    await local.setLastPulledSeq(2);
+    const requestedSinceSeqs: Array<number | undefined> = [];
+    const remote = remoteStub({
+      listMemories: async (opts?: { sinceSeq?: number | null }) => {
+        requestedSinceSeqs.push(opts?.sinceSeq ?? undefined);
+        return {
+          items: [
+            {
+              id: 'r5',
+              content: '增量记忆五',
+              summary: null,
+              memoryType: 'SEMANTIC',
+              importance: 6,
+              confidence: 0.85,
+              status: 'ACTIVE',
+              createdAt: '2026-12-02T00:00:00Z',
+              updatedAt: '2026-12-02T00:00:00Z',
+              syncSeq: 5,
+            },
+          ],
+          total: 1,
+          degraded: false,
+        };
+      },
+    });
+
+    await service(remote).syncWithDesktop();
+    expect(requestedSinceSeqs).toEqual([2]);
+    expect(await local.getLastPulledSeq()).toBe(5);
+    expect((await local.listMemories()).items.map((item) => item.id)).toContain('r5');
+  });
+
+  it('pushes offline writes then pulls remote updates without causing a sync loop', async () => {
+    await local.createMemory({ content: '手机离线新增' });
+
+    const callOrder: string[] = [];
+    let pushCalls = 0;
+    const remote = remoteStub({
+      pushBatch: async () => {
+        callOrder.push('push');
+        pushCalls += 1;
+        return { inserted: 1, updated: 0, unchanged: 0, skipped: 0, errors: [] };
+      },
+      listMemories: async () => {
+        callOrder.push('pull');
+        return {
+          items: [
+            {
+              id: 'desktop-new',
+              content: '电脑新增记忆',
+              summary: null,
+              memoryType: 'SEMANTIC',
+              importance: 5,
+              confidence: 0.8,
+              status: 'ACTIVE',
+              createdAt: '2026-12-02T01:00:00Z',
+              updatedAt: '2026-12-02T01:00:00Z',
+              syncSeq: 3,
+            },
+          ],
+          total: 1,
+          degraded: false,
+        };
+      },
+    });
+
+    const unified = service(remote);
+    await unified.syncWithDesktop();
+
+    expect(callOrder).toEqual(['push', 'pull']);
+    expect((await local.getStatus()).pendingSyncCount).toBe(0);
+    expect(await local.getLastPulledSeq()).toBe(3);
+
+    // 再次同步不会再触发 push（无回环）。
+    await unified.syncWithDesktop();
+    expect(pushCalls).toBe(1);
+    expect((await local.getStatus()).pendingSyncCount).toBe(0);
+  });
+
+  it('soft-deletes locally when remote syncs a FORGOTTEN memory', async () => {
+    await local.applyRemote([
+      {
+        id: 'r-del',
+        content: '将被遗忘的记忆',
+        summary: null,
+        memoryType: 'SEMANTIC',
+        importance: 5,
+        confidence: 0.8,
+        status: 'ACTIVE',
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+        syncSeq: 1,
+      },
+    ]);
+    expect((await local.getStatus()).memoryCount).toBe(1);
+
+    const remote = remoteStub({
+      listMemories: async () => ({
+        items: [
+          {
+            id: 'r-del',
+            content: '将被遗忘的记忆',
+            summary: null,
+            memoryType: 'SEMANTIC',
+            importance: 5,
+            confidence: 0.8,
+            status: 'FORGOTTEN',
+            createdAt: '2026-12-01T00:00:00Z',
+            updatedAt: '2026-12-03T00:00:00Z',
+            syncSeq: 4,
+          },
+        ],
+        total: 1,
+        degraded: false,
+      }),
+    });
+
+    await service(remote).syncWithDesktop();
+    expect((await local.getStatus()).memoryCount).toBe(0);
+    expect((await local.listMemories()).total).toBe(0);
+    expect(await local.getLastPulledSeq()).toBe(4);
+    expect((await local.getStatus()).pendingSyncCount).toBe(0);
+  });
 });

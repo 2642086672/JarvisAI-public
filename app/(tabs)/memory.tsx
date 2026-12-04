@@ -25,16 +25,10 @@ import { radii, spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import { JmeMemoryCard } from '@/components/memory/JmeMemoryCard';
 import { JmeMemoryEditModal } from '@/components/memory/JmeMemoryEditModal';
-import { MemoryOverviewPanel } from '@/components/memory/MemoryOverviewPanel';
 import { TYPE_LABELS } from '@/components/memory/memoryTypeMeta';
-import { JmrWorkspace } from '@/features/jmr';
-import { initializeJmeRuntime } from '@/services/jme/jmeProvider';
-import { useJmeStore } from '@/stores/jmeStore';
-import {
-  useJmeManagementStore,
-  type JmeMemorySummary,
-} from '@/stores/jmeManagementStore';
-import { useJmrStore } from '@/stores/jmrStore';
+import type { UnifiedMemory } from '@/services/memory/types';
+import type { JmeMemorySummary } from '@/stores/jmeManagementStore';
+import { useUnifiedMemoryStore } from '@/stores/unifiedMemoryStore';
 import type { JmeMemoryType } from '@/types/jme';
 
 type MemoryTab = 'memories' | 'pending';
@@ -44,81 +38,81 @@ const TABS: readonly SegmentedControlOption<MemoryTab>[] = [
   { value: 'pending', label: '整理' },
 ];
 
+const KNOWN_TYPES = new Set<string>([
+  'PROFILE',
+  'SEMANTIC',
+  'EPISODIC',
+  'PROJECT',
+  'WORKING',
+  'REFLECTION',
+]);
+
+function toMemorySummary(item: UnifiedMemory): JmeMemorySummary {
+  const memoryType = KNOWN_TYPES.has(item.memoryType)
+    ? (item.memoryType as JmeMemoryType)
+    : 'SEMANTIC';
+  const status =
+    item.status === 'ACTIVE' ||
+    item.status === 'ARCHIVED' ||
+    item.status === 'FORGOTTEN' ||
+    item.status === 'MERGED' ||
+    item.status === 'EXPIRED'
+      ? item.status
+      : 'ACTIVE';
+  return {
+    id: item.id,
+    memory_type: memoryType,
+    content: item.content,
+    summary: item.summary,
+    importance: item.importance,
+    confidence: item.confidence,
+    status,
+    created_at: item.createdAt,
+    updated_at: item.updatedAt,
+    metadata: item.pendingSync ? { pending_sync: true } : null,
+  };
+}
+
 export default function MemoryScreen() {
   const theme = useColorTheme();
-  const settings = useJmeStore((state) => state.settings);
-  const hydrateSettings = useJmeStore((state) => state.hydrate);
-  const managementError = useJmeManagementStore((state) => state.error);
-  const loading = useJmeManagementStore((state) => state.loading);
-  const memories = useJmeManagementStore((state) => state.memories);
-  const memoryTotal = useJmeManagementStore((state) => state.memoryTotal);
-  const overview = useJmeManagementStore((state) => state.overview);
-  const loadOverview = useJmeManagementStore((state) => state.loadOverview);
-  const loadMemories = useJmeManagementStore((state) => state.loadMemories);
-  const loadCandidates = useJmeManagementStore((state) => state.loadCandidates);
-  const updateMemory = useJmeManagementStore((state) => state.updateMemory);
-  const requestForget = useJmeManagementStore((state) => state.requestForget);
-  const confirmForget = useJmeManagementStore((state) => state.confirmForget);
-  const cancelForget = useJmeManagementStore((state) => state.cancelForget);
-  const loadMemoryOverview = useJmeManagementStore(
-    (state) => state.loadMemoryOverview,
-  );
-  const memoryOverview = useJmeManagementStore((state) => state.memoryOverview);
-  const memoryOverviewLoading = useJmeManagementStore(
-    (state) => state.memoryOverviewLoading,
-  );
-  const memoryOverviewRefreshing = useJmeManagementStore(
-    (state) => state.memoryOverviewRefreshing,
-  );
-  const memoryOverviewError = useJmeManagementStore(
-    (state) => state.memoryOverviewError,
-  );
-  const memoryOverviewOrganizing = useJmeManagementStore(
-    (state) => state.memoryOverviewOrganizing,
-  );
-  const memoryOverviewOrganizeNote = useJmeManagementStore(
-    (state) => state.memoryOverviewOrganizeNote,
-  );
-  const organizeMemoryOverview = useJmeManagementStore(
-    (state) => state.organizeMemoryOverview,
-  );
-  const jmrPending = useJmrStore((state) => state.pendingTotal);
-  const refreshJmr = useJmrStore((state) => state.refresh);
+
+  const backend = useUnifiedMemoryStore((state) => state.backend);
+  const degraded = useUnifiedMemoryStore((state) => state.degraded);
+  const memoryCount = useUnifiedMemoryStore((state) => state.memoryCount);
+  const pendingSyncCount = useUnifiedMemoryStore((state) => state.pendingSyncCount);
+  const unifiedItems = useUnifiedMemoryStore((state) => state.items);
+  const memoryTotal = useUnifiedMemoryStore((state) => state.total);
+  const loading = useUnifiedMemoryStore((state) => state.loading);
+  const syncing = useUnifiedMemoryStore((state) => state.syncing);
+  const storeError = useUnifiedMemoryStore((state) => state.error);
+  const lastSyncedAt = useUnifiedMemoryStore((state) => state.lastSyncedAt);
+  const refreshUnified = useUnifiedMemoryStore((state) => state.refresh);
+  const createUnifiedMemory = useUnifiedMemoryStore((state) => state.createMemory);
+  const updateUnifiedMemory = useUnifiedMemoryStore((state) => state.updateMemory);
+  const deleteUnifiedMemory = useUnifiedMemoryStore((state) => state.deleteMemory);
+  const syncUnifiedNow = useUnifiedMemoryStore((state) => state.syncNow);
 
   const [tab, setTab] = useState<MemoryTab>('memories');
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<JmeMemoryType | 'all'>('all');
   const [filtersVisible, setFiltersVisible] = useState(true);
-  const [overviewOpen, setOverviewOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<JmeMemorySummary | null>(null);
+  const [createVisible, setCreateVisible] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    void hydrateSettings();
-  }, [hydrateSettings]);
+    void refreshUnified();
+  }, [refreshUnified]);
 
-  useEffect(() => {
-    if (!settings.enabled) {
-      return;
-    }
-    void (async () => {
-      await initializeJmeRuntime();
-      await Promise.all([
-        loadOverview(),
-        loadMemories(),
-        loadCandidates(),
-        refreshJmr(),
-        loadMemoryOverview(),
-      ]);
-    })();
-  }, [
-    loadCandidates,
-    loadMemories,
-    loadMemoryOverview,
-    loadOverview,
-    refreshJmr,
-    settings.enabled,
-  ]);
+  const memories = useMemo(
+    () => unifiedItems.map(toMemorySummary),
+    [unifiedItems],
+  );
+
+  const activeCount = useMemo(
+    () => memories.filter((item) => item.status === 'ACTIVE').length,
+    [memories],
+  );
 
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -133,44 +127,28 @@ export default function MemoryScreen() {
   }, [memories, query, typeFilter]);
 
   const refresh = useCallback(() => {
-    void Promise.all([
-      loadOverview(),
-      loadMemories(),
-      loadCandidates(),
-      refreshJmr(),
-      loadMemoryOverview({ quiet: true }),
-    ]);
-  }, [loadCandidates, loadMemories, loadMemoryOverview, loadOverview, refreshJmr]);
+    void refreshUnified(query.trim() || undefined);
+  }, [query, refreshUnified]);
 
   const beginForget = useCallback(
     (memory: JmeMemorySummary) => {
-      void (async () => {
-        const accepted = await requestForget(memory.id);
-        if (!accepted) {
-          return;
-        }
-        Alert.alert(
-          '确认遗忘？',
-          '确认后记忆会从检索中移除并保留审计记录；申请与执行都会记录。',
-          [
-            { text: '取消', style: 'cancel', onPress: cancelForget },
-            {
-              text: '确认遗忘',
-              style: 'destructive',
-              onPress: () => {
-                void confirmForget(memory.id).then((ok) => {
-                  if (ok) {
-                    void loadOverview();
-                  }
-                });
-              },
+      Alert.alert(
+        '确认删除记忆？',
+        '删除后该记忆将从当前记忆库移除，并在下次连上桌面端时自动同步。',
+        [
+          { text: '取消', style: 'cancel' },
+          {
+            text: '确认删除',
+            style: 'destructive',
+            onPress: () => {
+              void deleteUnifiedMemory(memory.id);
             },
-          ],
-          { cancelable: false },
-        );
-      })();
+          },
+        ],
+        { cancelable: false },
+      );
     },
-    [cancelForget, confirmForget, loadOverview, requestForget],
+    [deleteUnifiedMemory],
   );
 
   const saveEdit = useCallback(
@@ -179,31 +157,27 @@ export default function MemoryScreen() {
         return;
       }
       setSaving(true);
-      void updateMemory(editTarget.id, content).then((ok) => {
+      void updateUnifiedMemory(editTarget.id, { content }).then((ok) => {
         setSaving(false);
         if (ok) {
           setEditTarget(null);
-          void loadOverview();
         }
       });
     },
-    [editTarget, loadOverview, updateMemory],
+    [editTarget, updateUnifiedMemory],
   );
 
-  const openMemoryFromOverview = useCallback(
-    (memoryId: string) => {
-      const target = memories.find((item) => item.id === memoryId);
-      if (target === undefined) {
-        // 记忆可能在汇总生成后被遗忘或归档；不猜测内容，只提示并刷新。
-        Alert.alert('这条记忆已变化', '它可能已被遗忘或归档，正在刷新列表。');
-        void refresh();
-        return;
-      }
-      setQuery('');
-      setTypeFilter('all');
-      setEditTarget(target);
+  const saveCreate = useCallback(
+    (content: string) => {
+      setSaving(true);
+      void createUnifiedMemory(content).then((ok) => {
+        setSaving(false);
+        if (ok) {
+          setCreateVisible(false);
+        }
+      });
     },
-    [memories, refresh],
+    [createUnifiedMemory],
   );
 
   const typeOptions = useMemo(
@@ -216,6 +190,15 @@ export default function MemoryScreen() {
     ],
     [],
   );
+
+  const modeTitle =
+    backend === 'remote_desktop' ? '桌面端 JME' : '本地离线 JME';
+  const modeMessage =
+    backend === 'remote_desktop'
+      ? `当前已连接桌面端内置 JME（共 ${memoryCount} 条记忆）。`
+      : degraded
+        ? `桌面端暂不可达，已无缝切换为本地离线 JME（待同步 ${pendingSyncCount} 条）。`
+        : `当前使用 App 本地离线 JME（待同步 ${pendingSyncCount} 条）。`;
 
   const header = (
     <View style={styles.header}>
@@ -288,73 +271,34 @@ export default function MemoryScreen() {
         <Text style={[styles.count, { color: theme.colors.textSecondary }]}>
           {loading ? '正在读取…' : `${filtered.length} / ${memoryTotal} 条记忆`}
         </Text>
-        <Button
-          onPress={refresh}
-          style={styles.reloadButton}
-          title={loading ? '读取中…' : '刷新'}
-        />
+        <View style={styles.toolbarActions}>
+          <Button
+            onPress={() => setCreateVisible(true)}
+            style={styles.reloadButton}
+            title="新增"
+          />
+          <Button
+            onPress={refresh}
+            style={styles.reloadButton}
+            title={loading ? '读取中…' : '刷新'}
+          />
+        </View>
       </View>
-
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setOverviewOpen((open) => !open)}
-        style={[
-          styles.overviewToggle,
-          {
-            backgroundColor: theme.colors.bgElevated,
-            borderColor: theme.colors.cardBorder,
-          },
-        ]}
-        testID="memory-overview-toggle"
-      >
-        <Text style={[styles.overviewToggleText, { color: theme.colors.text }]}>
-          记忆汇总
-        </Text>
-        <Text
-          style={[
-            styles.overviewToggleHint,
-            { color: theme.colors.textSecondary },
-          ]}
-        >
-          {overviewOpen ? '收起' : '展开'}
-        </Text>
-      </Pressable>
-
-      {overviewOpen ? (
-      <MemoryOverviewPanel
-        enabled={settings.enabled}
-        error={memoryOverviewError}
-        loading={memoryOverviewLoading}
-        onOpenMemory={openMemoryFromOverview}
-        onOrganize={() => void organizeMemoryOverview()}
-        onRefresh={() => void loadMemoryOverview({ quiet: true })}
-        onRetry={() => void loadMemoryOverview()}
-        organizeNote={memoryOverviewOrganizeNote}
-        organizing={memoryOverviewOrganizing}
-        overview={memoryOverview}
-        refreshing={memoryOverviewRefreshing}
-      />
-      ) : null}
 
       <View style={styles.overviewGrid}>
         <OverviewCard
-          label="记忆"
-          value={formatCount(overview.activeMemories || memoryTotal)}
+          label="长期记忆"
+          value={formatCount(memoryCount || memoryTotal)}
         />
-        <OverviewCard label="自动保存" value={formatCount(overview.autoMemories)} />
         <OverviewCard
-          label="待确认"
-          value={jmrPending === null ? '—' : String(jmrPending)}
+          label="活跃记忆"
+          value={formatCount(activeCount)}
+        />
+        <OverviewCard
+          label="待同步"
+          value={formatCount(pendingSyncCount)}
         />
       </View>
-
-      {overview.sensitivePending > 0 ? (
-        <Banner
-          message={`${overview.sensitivePending} 条敏感信息已保护，未写入。到“整理”中查看。`}
-          title="敏感信息保护"
-          variant="warning"
-        />
-      ) : null}
 
       <Card onPress={() => router.push('/jkg')} style={styles.jkgCard}>
         <IconBadge icon="circle.grid.3x3.fill" tone="teal" />
@@ -379,20 +323,72 @@ export default function MemoryScreen() {
     <Screen scroll={false} subtitle="长期记忆与智能整理。" title="记忆">
       <SegmentedControl onChange={setTab} options={TABS} value={tab} />
 
-      {!settings.enabled ? (
-        <Banner
-          message="JME 当前未启用。请在设置中填写服务地址和 API Token，并打开“启用 JME”。"
-          title="长期记忆未连接"
-          variant="warning"
-        />
-      ) : null}
-      {managementError !== null ? (
-        <Banner message={managementError} title="操作失败" variant="danger" />
+      <Banner
+        message={modeMessage}
+        title={modeTitle}
+        variant={backend === 'remote_desktop' ? 'info' : 'warning'}
+      />
+
+      {storeError !== null ? (
+        <Banner message={storeError} title="操作提示" variant="danger" />
       ) : null}
 
       {tab === 'pending' ? (
-        <View style={styles.jmrShell}>
-          <JmrWorkspace showHeader={false} />
+        <View style={styles.organizeShell}>
+          <View style={styles.overviewGrid}>
+            <OverviewCard
+              label="长期记忆总数"
+              value={formatCount(memoryCount || memoryTotal)}
+            />
+            <OverviewCard
+              label="自动保存 / 活跃"
+              value={formatCount(activeCount)}
+            />
+            <OverviewCard
+              label="待同步变更"
+              value={formatCount(pendingSyncCount)}
+            />
+            <OverviewCard label="待确认项" value="0" />
+          </View>
+
+          <Card style={styles.organizeCard}>
+            <Text style={[styles.organizeTitle, { color: theme.colors.text }]}>
+              {modeTitle} · 整理与同步状态
+            </Text>
+            <Text
+              style={[
+                styles.organizeDesc,
+                { color: theme.colors.textSecondary },
+              ]}
+            >
+              {backend === 'remote_desktop'
+                ? '当前直接读写桌面端内置 JME（embedded.db），记忆无需审批即可即时生效。'
+                : '当前处于本地离线模式，所有新增、编辑与删除都会保存在本机并进入待同步队列。'}
+            </Text>
+            {lastSyncedAt !== null ? (
+              <Text
+                style={[
+                  styles.organizeMeta,
+                  { color: theme.colors.textTertiary },
+                ]}
+              >
+                最近同步：{lastSyncedAt}
+              </Text>
+            ) : null}
+            <View style={styles.organizeActions}>
+              <Button
+                disabled={syncing}
+                onPress={() => void syncUnifiedNow()}
+                title={syncing ? '同步中…' : '立即同步'}
+                variant="gradient"
+              />
+              <Button
+                disabled={loading}
+                onPress={refresh}
+                title={loading ? '刷新中…' : '刷新状态'}
+              />
+            </View>
+          </Card>
         </View>
       ) : (
         <>
@@ -409,16 +405,12 @@ export default function MemoryScreen() {
                 <View style={styles.loading}>
                   <ActivityIndicator color={theme.colors.accent} />
                   <Text style={[styles.hint, { color: theme.colors.textSecondary }]}>
-                    正在读取 JME 记忆…
+                    正在读取记忆…
                   </Text>
                 </View>
               ) : (
                 <EmptyState
-                  description={
-                    settings.enabled
-                      ? '没有匹配的记忆。对助手说“记住……”即可自动保存普通事实。'
-                      : '启用 JME 后，普通记忆会自动显示在这里。'
-                  }
+                  description="没有匹配的记忆。可点击“新增”记录，或对助手说“记住……”自动保存。"
                   icon="brain"
                   title="暂无记忆"
                 />
@@ -442,19 +434,31 @@ export default function MemoryScreen() {
             onPress={() => setTab('pending')}
             style={styles.primaryAction}
             testID="memory-primary-action"
-            title="候选审批 / JMR 审核"
+            title="整理与同步状态"
             variant="gradient"
           />
         </>
       )}
 
-      <JmeMemoryEditModal
-        initialContent={editTarget?.content ?? ''}
-        onClose={() => setEditTarget(null)}
-        onSave={saveEdit}
-        saving={saving}
-        visible={editTarget !== null}
-      />
+      {editTarget !== null ? (
+        <JmeMemoryEditModal
+          initialContent={editTarget.content}
+          onClose={() => setEditTarget(null)}
+          onSave={saveEdit}
+          saving={saving}
+          visible
+        />
+      ) : null}
+
+      {createVisible ? (
+        <JmeMemoryEditModal
+          initialContent=""
+          onClose={() => setCreateVisible(false)}
+          onSave={saveCreate}
+          saving={saving}
+          visible
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -476,24 +480,13 @@ function OverviewCard({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  overviewToggle: {
-    alignItems: 'center',
-    borderRadius: radii.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  overviewToggleText: {
-    ...typography.body,
-    fontWeight: '600',
-  },
-  overviewToggleHint: {
-    ...typography.footnote,
-  },
   header: {gap: spacing.lg, paddingBottom: spacing.md},
-  jmrShell: {flex: 1},
+  organizeShell: {flex: 1, gap: spacing.lg, paddingTop: spacing.md},
+  organizeCard: {gap: spacing.md, padding: spacing.lg},
+  organizeTitle: {...typography.subheadline, fontWeight: '600'},
+  organizeDesc: {...typography.footnote, lineHeight: 20},
+  organizeMeta: {...typography.footnote},
+  organizeActions: {flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs},
   searchRow: {alignItems: 'center', flexDirection: 'row', gap: spacing.sm},
   searchShell: {
     alignItems: 'center',
@@ -527,9 +520,10 @@ const styles = StyleSheet.create({
   jkgTitle: {...typography.subheadline, fontWeight: '600'},
   jkgSubtitle: {...typography.footnote},
   chevron: {...typography.title2, fontWeight: '300'},
-  toolbar: {alignItems: 'center', flexDirection: 'row', gap: spacing.sm},
+  toolbar: {alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm},
+  toolbarActions: {flexDirection: 'row', gap: spacing.xs},
   count: {...typography.subheadline},
-  reloadButton: {marginLeft: 'auto', minHeight: 40, paddingVertical: spacing.sm},
+  reloadButton: {minHeight: 40, paddingVertical: spacing.sm},
   list: {flex: 1},
   listContent: {paddingBottom: spacing.xl},
   separator: {height: spacing.md},

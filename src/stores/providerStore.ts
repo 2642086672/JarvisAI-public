@@ -87,7 +87,7 @@ type ProviderState = {
   lastTest: Record<Id, ProviderTestSummary>;
   error: string | null;
 
-  hydrate: () => Promise<void>;
+  hydrate: (force?: boolean) => Promise<void>;
   refreshBudget: () => Promise<void>;
   createProvider: (
     input: NewProviderInput,
@@ -224,8 +224,8 @@ export const useProviderStore = create<ProviderState>((set, get) => {
     lastTest: {},
     error: null,
 
-    hydrate: async () => {
-      if (get().isLoading || get().isLoaded) {
+    hydrate: async (force = false) => {
+      if (get().isLoading || (!force && get().isLoaded)) {
         return;
       }
       set({ isLoading: true, error: null });
@@ -357,6 +357,9 @@ export const useProviderStore = create<ProviderState>((set, get) => {
         await repository.deleteProvider(id);
         const keyStore = await getSecureKeyStore();
         await keyStore.deleteApiKey(id);
+        void import('@/services/providers/modelSyncService').then((m) =>
+          m.recordDeletedProviderTombstone(id),
+        );
         set((state) => {
           const keyStatus = { ...state.keyStatus };
           delete keyStatus[id];
@@ -685,6 +688,9 @@ export const useProviderStore = create<ProviderState>((set, get) => {
       }
       try {
         await repository.deleteModel(modelId);
+        void import('@/services/providers/modelSyncService').then((m) =>
+          m.recordDeletedModelTombstone(modelId),
+        );
         set((state) => {
           const prices = { ...state.pricesByModel };
           delete prices[modelId];

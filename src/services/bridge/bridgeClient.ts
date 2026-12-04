@@ -400,7 +400,7 @@ function mapCcSwitchLogItem(raw: unknown): CcSwitchLogItem | null {
   return {
     requestId: asText(row.request_id) ?? asText(row.id) ?? '',
     // 契约时间戳为秒；这里保留原始单位，合并账本时再换算毫秒。
-    createdAt: asCount(row.created_at),
+    createdAt: asCount(row.created_at_ts ?? row.created_at),
     appType: asText(row.app_type) ?? '',
     providerName: asText(row.provider_name) ?? '',
     model: asText(row.model) ?? '',
@@ -463,10 +463,15 @@ export function mapCcSwitchLogs(raw: unknown): CcSwitchLogs {
     throw invalidResponseError();
   }
   const available = row.available;
-  if (available && !Array.isArray(row.items)) {
+  const rawList = Array.isArray(row.items)
+    ? row.items
+    : Array.isArray(row.logs)
+      ? row.logs
+      : null;
+  if (available && rawList === null) {
     throw invalidResponseError();
   }
-  const itemsRaw = Array.isArray(row.items) ? row.items : [];
+  const itemsRaw = rawList ?? [];
   return {
     available,
     reason: mapCcSwitchReason(row.reason),

@@ -75,6 +75,8 @@ export interface UnifiedMemoryState {
 }
 
 const STATUS_CACHE_MS = 5_000;
+const PULL_PAGE_SIZE = 200;
+const SYNC_DEBOUNCE_MS = 800;
 
 export class UnifiedJmeService {
   private readonly local: LocalAppJmeProvider;
@@ -83,6 +85,7 @@ export class UnifiedJmeService {
   private readonly now: () => number;
   private cached: UnifiedMemoryState | null = null;
   private inflightSync: Promise<MemorySyncResult> | null = null;
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(deps: UnifiedMemoryDeps) {
     this.local = deps.local;
@@ -99,6 +102,7 @@ export class UnifiedJmeService {
     if (!force && this.cached !== null && this.now() - this.cached.checkedAt < STATUS_CACHE_MS) {
       return this.cached;
     }
+    const previousActive = this.cached?.active ?? null;
     let state: UnifiedMemoryState;
     if (this.remote === null) {
       const localStatus = await this.safeLocalStatus();
@@ -134,6 +138,10 @@ export class UnifiedJmeService {
       }
     }
     this.cached = state;
+    // 连接从本地降级恢复到桌面端时，后台防抖触发一次双向增量同步。
+    if (previousActive === 'local_app' && state.active === 'remote_desktop') {
+      this.scheduleSync();
+    }
     return state;
   }
 
@@ -288,14 +296,14 @@ export class UnifiedJmeService {
   }
 
   /**
-   * 双向同步。严格顺序：
-   * 1. 把本机队列推给电脑端（远端幂等，重放安全）；
-   * 2. 远端明确确认后才出队；
-   * 3. 再把电脑端增量拉到本机（远端为准，updated_at 新者胜）。
+   * 双向增量同步（先推后拉）。
+   * 1. Push：把手机离线期间的待同步变更幂等推到电脑端，确认后出队；
+   * 2. Pull：以本地游标 `jme_last_pulled_seq` 为起点分页拉取电脑端增量，
+   *    幂等落入本机 `jme_memories`（不产生新的待同步变更），并推进游标。
    *
-   * 并发保护：同时来两次 sync 只会跑一次，第二个调用复用同一个 Promise。
+   * 并发保护：同时来两次同步只跑一次，第二个调用复用同一个 Promise。
    */
-  async syncPendingChanges(): Promise<MemorySyncResult> {
+  async syncWithDesktop(): Promise<MemorySyncResult> {
     if (this.inflightSync !== null) {
       return this.inflightSync;
     }
@@ -304,6 +312,29 @@ export class UnifiedJmeService {
     });
     this.inflightSync = run;
     return run;
+  }
+
+  /** 向后兼容旧调用名。 */
+  async syncPendingChanges(): Promise<MemorySyncResult> {
+    return this.syncWithDesktop();
+  }
+
+  /** 防抖后台触发一次双向增量同步。 */
+  scheduleSync(delayMs = SYNC_DEBOUNCE_MS): void {
+    if (this.remote === null) {
+      return;
+    }
+    if (this.syncTimer !== null) {
+      clearTimeout(this.syncTimer);
+    }
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null;
+      void this.syncWithDesktop().catch((error) => {
+        logger.warn('background memory sync failed', {
+          code: error instanceof Error ? error.name : 'unknown',
+        });
+      });
+    }, Math.max(0, delayMs));
   }
 
   private async runSync(): Promise<MemorySyncResult> {
@@ -321,60 +352,96 @@ export class UnifiedJmeService {
     }
 
     const batch = await this.local.pendingBatch();
-    if (batch.length === 0) {
-      // 队列为空也要拉一次：电脑端可能新增了记录。
-      await this.pullRemote();
-      return { inserted: 0, updated: 0, unchanged: 0, skipped: 0, errors: [] };
-    }
+    let pushed: MemorySyncResult = {
+      inserted: 0,
+      updated: 0,
+      unchanged: 0,
+      skipped: 0,
+      errors: [],
+    };
 
-    const records = batch.map((entry) => ({
-      id: entry.id,
-      content: entry.content,
-      summary: entry.summary,
-      memory_type: entry.memoryType,
-      importance: entry.importance,
-      confidence: entry.confidence,
-      status: entry.status,
-      created_at: entry.createdAt,
-      updated_at: entry.updatedAt,
-      ...(entry.operation === 'delete' ? { deleted: true } : {}),
-    }));
+    if (batch.length > 0) {
+      const records = batch.map((entry) => ({
+        id: entry.id,
+        content: entry.content,
+        summary: entry.summary,
+        memory_type: entry.memoryType,
+        importance: entry.importance,
+        confidence: entry.confidence,
+        status: entry.status,
+        created_at: entry.createdAt,
+        updated_at: entry.updatedAt,
+        ...(entry.operation === 'delete' ? { deleted: true } : {}),
+      }));
 
-    let pushed: MemorySyncResult;
-    try {
-      pushed = await this.remote.pushBatch(records);
-    } catch (error) {
-      if (!isDegradable(error)) {
-        throw error;
+      try {
+        pushed = await this.remote.pushBatch(records);
+      } catch (error) {
+        if (!isDegradable(error)) {
+          throw error;
+        }
+        // 推送失败：队列一条都不清，等下次重连。
+        logger.warn('memory sync push failed; queue retained');
+        this.cached = null;
+        return {
+          inserted: 0,
+          updated: 0,
+          unchanged: 0,
+          skipped: batch.length,
+          errors: ['push_failed'],
+        };
       }
-      // 推送失败：队列一条都不清，等下次重连。
-      logger.warn('memory sync push failed; queue retained');
-      this.cached = null;
-      return {
-        inserted: 0,
-        updated: 0,
-        unchanged: 0,
-        skipped: batch.length,
-        errors: ['push_failed'],
-      };
+
+      // 只有整批被接受才出队：部分失败时保留全部，避免丢失未确认的变更。
+      if (pushed.errors.length === 0) {
+        await this.local.clearSynced(batch.map((entry) => entry.id));
+      }
     }
 
-    // 只有整批被接受才出队：部分失败时保留全部，避免丢失未确认的变更。
-    if (pushed.errors.length === 0) {
-      await this.local.clearSynced(batch.map((entry) => entry.id));
-    }
     await this.pullRemote();
+    this.cached = null;
     return pushed;
   }
 
-  /** 拉取电脑端增量并落回本机；失败只记日志，不影响推送结果。 */
+  /**
+   * 从电脑端增量拉取（since_seq = jme_last_pulled_seq）并幂等落回本机；
+   * 仅当全部页拉取成功时推进游标。
+   */
   private async pullRemote(): Promise<number> {
     if (this.remote === null) {
       return 0;
     }
     try {
-      const page = await this.remote.listMemories({ limit: 200 });
-      return await this.local.applyRemote(page.items);
+      const sinceSeq = await this.local.getLastPulledSeq();
+      let offset = 0;
+      let totalApplied = 0;
+      let maxSeq = sinceSeq;
+
+      while (true) {
+        const page = await this.remote.listMemories({
+          sinceSeq,
+          limit: PULL_PAGE_SIZE,
+          offset,
+        });
+        if (page.items.length === 0) {
+          break;
+        }
+        totalApplied += await this.local.applyRemote(page.items);
+        for (const item of page.items) {
+          if (typeof item.syncSeq === 'number' && item.syncSeq > maxSeq) {
+            maxSeq = item.syncSeq;
+          }
+        }
+        offset += page.items.length;
+        if (page.items.length < PULL_PAGE_SIZE || offset >= page.total) {
+          break;
+        }
+      }
+
+      if (maxSeq > sinceSeq) {
+        await this.local.setLastPulledSeq(maxSeq);
+      }
+      return totalApplied;
     } catch (error) {
       logger.warn('memory pull failed; local store unchanged');
       return 0;
@@ -387,9 +454,13 @@ export class UnifiedJmeService {
       : this.local;
   }
 
-  /** 设置变化或手动「重连」时清缓存。 */
+  /** 设置变化或手动「重连」时清缓存与待执行定时器。 */
   invalidate(): void {
     this.cached = null;
+    if (this.syncTimer !== null) {
+      clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
   }
 }
 

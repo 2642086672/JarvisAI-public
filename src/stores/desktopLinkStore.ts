@@ -18,8 +18,10 @@
  *    配对关系与设备令牌仍在；否则用户每次关一次开关都要重新配对。真正的解绑是
  *    单独的「断开连接」，它会删掉 SecureStore 记录。
  */
+import { AppState } from 'react-native';
 import { create } from 'zustand';
 import { logger } from '@/utils/logger';
+import { syncModelsWithDesktop } from '@/services/providers/modelSyncService';
 import {
   RemoteAgentClient,
   RemoteError,
@@ -90,6 +92,7 @@ const EMPTY_LINK: LinkStatus = {
 
 /** 只在内存里持有，绝不进 state。 */
 let cachedLink: DesktopLink | null = null;
+let appStateSubscribed = false;
 
 function phaseFor(status: LinkStatus, paired: boolean): DesktopPhase {
   if (status.challenge !== null) return 'connecting';
@@ -151,6 +154,17 @@ export const useDesktopLinkStore = create<DesktopLinkState>((set, get) => {
     hydrate: async () => {
       const link = await readLink();
       applyLink(link);
+      if (link !== null) {
+        void syncModelsWithDesktop();
+      }
+      if (!appStateSubscribed && typeof AppState?.addEventListener === 'function') {
+        appStateSubscribed = true;
+        AppState.addEventListener('change', (nextState) => {
+          if (nextState === 'active' && cachedLink !== null) {
+            void syncModelsWithDesktop();
+          }
+        });
+      }
       // 开关的持久状态没单独存：它是「运行时是否在广播」这件事，重启后回到关闭
       // 才是对的（否则用户上次开过，这次一启动手机就在局域网里广播而没人知道）。
       const runtime = getDiscoveryRuntime();
@@ -218,6 +232,7 @@ export const useDesktopLinkStore = create<DesktopLinkState>((set, get) => {
       }
       set({ projectsLoading: true, projectsError: null });
       try {
+        const wasOffline = get().phase === 'offline';
         const list = await client.listProjects(refresh);
         set({
           projects: list.projects,
@@ -226,6 +241,9 @@ export const useDesktopLinkStore = create<DesktopLinkState>((set, get) => {
           phase: 'online',
           lastSyncAt: Date.now(),
         });
+        if (wasOffline) {
+          void syncModelsWithDesktop();
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : '无法读取远程项目。';
         set({ projectsLoading: false, projectsError: message });
@@ -247,6 +265,7 @@ export const useDesktopLinkStore = create<DesktopLinkState>((set, get) => {
         });
       }
       await get().refreshProjects();
+      void syncModelsWithDesktop({ force: true });
     },
 
     clearError: () => set({ error: null }),

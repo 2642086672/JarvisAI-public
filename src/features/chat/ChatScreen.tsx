@@ -392,6 +392,7 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
       <View style={styles.scopeRow}>
         <ProjectScopeBar
           mode={remoteMode ? 'remote' : 'local'}
+          paired={desktopPaired}
           projectId={remoteMode ? remoteProject?.project_id ?? null : currentConversation?.projectId ?? null}
           projectName={remoteMode ? remoteProject?.name ?? null : currentConversation?.projectName ?? null}
           onExitRemote={remoteMode ? handleExitRemote : undefined}

@@ -73,6 +73,19 @@ export class JkgClientError extends Error {
   }
 }
 
+export interface JkgDesktopOverview {
+  enabled: boolean;
+  state: JkgState;
+  status: string;
+  nodeCount: number;
+  edgeCount: number;
+  memoryCount: number;
+  activeMemoryCount: number;
+  sourceCount: number;
+  entityCounts: Record<'PERSON' | 'PROJECT' | 'EVENT', number>;
+  updatedAt: string | null;
+}
+
 export interface JkgClientConfig {
   baseUrl: string;
   timeoutMs: number;
@@ -101,6 +114,8 @@ interface JkgRequestOptions {
   method?: 'GET' | 'POST';
   /** 以 JSON 发送；缺省时不带 body。 */
   body?: unknown;
+  /** 鉴权头格式：旧 JME 用 X-API-Token，V2 桌面端用 Bearer 设备令牌。 */
+  authScheme?: 'api-token' | 'bearer';
 }
 
 function normalizeBaseUrl(baseUrl: string): string {
@@ -556,6 +571,36 @@ export class JkgClient {
     return mapOverview(await this.readJson(response));
   }
 
+  /** V2 桌面端内嵌 JME 的只读 JKG 概览接口（Tier 2，设备 Bearer 令牌可达）。 */
+  async getDesktopOverview(token: string): Promise<JkgDesktopOverview> {
+    const response = await this.request(token, '/api/v1/jme/jkg/overview', {
+      authScheme: 'bearer',
+    });
+    const payload = await this.readJson(response);
+    const entities = recordOrNull(payload.entity_counts);
+    const rawState = readString(payload.state);
+    const state: JkgState =
+      rawState !== null && STATES.includes(rawState as JkgState)
+        ? (rawState as JkgState)
+        : 'ready';
+    return {
+      enabled: readBoolean(payload.enabled, true),
+      state,
+      status: readString(payload.status) ?? 'not_extracted',
+      nodeCount: readCountOrZero(payload.node_count),
+      edgeCount: readCountOrZero(payload.edge_count),
+      memoryCount: readCountOrZero(payload.memory_count),
+      activeMemoryCount: readCountOrZero(payload.active_memory_count),
+      sourceCount: readCountOrZero(payload.source_count),
+      entityCounts: {
+        PERSON: readCountOrZero(entities?.PERSON),
+        PROJECT: readCountOrZero(entities?.PROJECT),
+        EVENT: readCountOrZero(entities?.EVENT),
+      },
+      updatedAt: readString(payload.updated_at),
+    };
+  }
+
   async listNodes(token: string, params: JkgNodeListParams = {}): Promise<JkgPage<JkgNode>> {
     const query: [string, string][] = [
       ['page', String(Math.max(1, params.page ?? 1))],
@@ -779,7 +824,11 @@ export class JkgClient {
       const headers: Record<string, string> = {
         Accept: 'application/json',
       };
-      headers['X-API-Token'] = validToken;
+      if (options.authScheme === 'bearer') {
+        headers.Authorization = `Bearer ${validToken}`;
+      } else {
+        headers['X-API-Token'] = validToken;
+      }
       if (options.body !== undefined) {
         headers['Content-Type'] = 'application/json';
       }

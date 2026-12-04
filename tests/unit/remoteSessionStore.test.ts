@@ -504,3 +504,98 @@ describe('isTerminalRun', () => {
     }
   });
 });
+
+describe('native session resume flow', () => {
+  beforeEach(async () => {
+    setDesktopLinkForTests(LINK);
+    await useRemoteSessionStore.getState().exit();
+  });
+
+  afterEach(() => {
+    stopRemotePollingForTests();
+    setDesktopLinkForTests(null);
+  });
+
+  it('loads native session history and forwards native_session_id on follow-up send/run', async () => {
+    const calls = installFetch((call) => {
+      if (call.url.includes('/bridge/native-sessions/opencode/ses_oc_1/messages')) {
+        return jsonResponse(200, {
+          agent: 'opencode',
+          native_session_id: 'ses_oc_1',
+          messages: [
+            { role: 'user', text: '旧问题', at: '2026-12-04T00:00:00Z' },
+            { role: 'agent', text: '旧回答', at: '2026-12-04T00:00:10Z' },
+          ],
+          total: 2,
+          has_more: false,
+        });
+      }
+      if (call.url.includes('/bridge/projects/demo/messages')) {
+        return jsonResponse(200, {
+          session_id: 'sess-bound',
+          project_id: 'demo',
+          agent: 'opencode',
+          accepted: true,
+          turn_count: 1,
+          supports_resume: true,
+          native_session_id: 'ses_oc_1',
+        });
+      }
+      if (call.url.endsWith('/bridge/sessions/sess-bound/runs')) {
+        return jsonResponse(202, {
+          session_id: 'sess-bound',
+          project_id: 'demo',
+          agent: 'opencode',
+          supports_resume: true,
+          run: okRun({ status: 'completed', exit_code: 0 }),
+        });
+      }
+      return jsonResponse(200, {
+        session_id: 'sess-bound',
+        project_id: 'demo',
+        agent: 'opencode',
+        title: 't',
+        created_at: 't',
+        updated_at: 't',
+        turn_count: 2,
+        last_run_id: 'run-1',
+        turns: [
+          { role: 'user', text: '继续执行', at: 't', run_id: null, status: null },
+          { role: 'agent', text: '已继续', at: 't', run_id: 'run-1', status: 'completed' },
+        ],
+        last_run: okRun({ status: 'completed', exit_code: 0 }),
+      });
+    });
+
+    await useRemoteSessionStore.getState().enterNativeSession(PROJECT, {
+      native_session_id: 'ses_oc_1',
+      agent: 'opencode',
+      title: '历史任务',
+      created_at: '2026-12-04T00:00:00Z',
+      updated_at: '2026-12-04T00:00:10Z',
+      message_count: 2,
+    });
+
+    let state = useRemoteSessionStore.getState();
+    expect(state.nativeSessionId).toBe('ses_oc_1');
+    expect(state.turns.map((t) => t.text)).toEqual(['旧问题', '旧回答']);
+
+    await useRemoteSessionStore.getState().send('继续执行');
+    const msgCall = calls.find((c) => c.url.includes('/bridge/projects/demo/messages'));
+    const runCall = calls.find((c) => c.url.endsWith('/bridge/sessions/sess-bound/runs'));
+    expect(msgCall?.body).toMatchObject({
+      message: '继续执行',
+      agent: 'opencode',
+      native_session_id: 'ses_oc_1',
+    });
+    expect(runCall?.body).toMatchObject({
+      native_session_id: 'ses_oc_1',
+    });
+
+    await useRemoteSessionStore.getState().exit();
+    state = useRemoteSessionStore.getState();
+    expect(state.project).toBeNull();
+    expect(state.nativeSessionId).toBeNull();
+    expect(state.turns).toEqual([]);
+  });
+});

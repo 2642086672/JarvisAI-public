@@ -1,13 +1,8 @@
 /**
- * V2-UNIFIED 模块 D（手机端）：远程项目选择器。
+ * V2-UNIFIED 模块 D（手机端）：远程项目与原生历史会话选择器。
  *
- * 这里的每一项都是电脑端**已授权工作区**的投影：手机看不到电脑的文件系统，只能
- * 从操作者事先登记过的项目里挑。`runnable === false` 的项目照样列出来但不可选 ——
- * 藏起来会让用户以为项目丢了，可选则会让用户点了才发现没有 Agent。
- *
- * 选中后立即进入远程模式，聊天页不再走本地模型：这一条会话的每一步都在电脑上跑。
- * 所以选择器把「将要发生什么」直接写在每个项目下面（用哪个 Agent、会不会占用工作区），
- * 而不是等用户按下发送才解释。
+ * 1. 打开后直接展示电脑端「自动发现 + 手工配置」的项目列表及来源 Agent 标签；
+ * 2. 点进项目后支持「新建对话」或点击任意「历史会话」，直接拉取电脑端历史消息并续聊。
  */
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -23,8 +18,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui';
 import { radii, spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
-import type { RemoteProject } from '@/services/bridge/remoteAgentClient';
+import type {
+  NativeSessionSummary,
+  RemoteProject,
+} from '@/services/bridge/remoteAgentClient';
 import { useDesktopLinkStore } from '@/stores/desktopLinkStore';
+import { useRemoteSessionStore } from '@/stores/remoteSessionStore';
 
 type RemoteProjectSheetProps = {
   visible: boolean;
@@ -42,9 +41,14 @@ function agentSummary(project: RemoteProject): string {
   if (project.available_agents.length === 0) {
     return '电脑端没有可用的 Agent';
   }
+  const sourceLabel =
+    project.source === 'discovered' && project.source_agents && project.source_agents.length > 0
+      ? `来自 ${project.source_agents.join(' / ')} · `
+      : '';
   const primary = project.default_agent ?? project.available_agents[0] ?? '电脑端 Agent';
   const extra = project.available_agents.length - 1;
-  return extra > 0 ? `${primary} 等 ${project.available_agents.length} 个` : primary;
+  const agentPart = extra > 0 ? `${primary} 等 ${project.available_agents.length} 个` : primary;
+  return `${sourceLabel}${agentPart}`;
 }
 
 export function RemoteProjectSheet({
@@ -62,13 +66,25 @@ export function RemoteProjectSheet({
   const error = useDesktopLinkStore((state) => state.projectsError);
   const phase = useDesktopLinkStore((state) => state.phase);
   const refreshProjects = useDesktopLinkStore((state) => state.refreshProjects);
-  const [refreshing, setRefreshing] = useState(false);
+  const getClient = useDesktopLinkStore((state) => state.client);
 
-  // Open-time refresh only when we have nothing cached: an already-warm list must
-  // appear instantly, and re-probing every agent on each open costs seconds.
+  const startNewSession = useRemoteSessionStore((state) => state.startNewSession);
+  const enterNativeSession = useRemoteSessionStore((state) => state.enterNativeSession);
+
+  const [refreshing, setRefreshing] = useState(false);
+  const [pickedProject, setPickedProject] = useState<RemoteProject | null>(null);
+  const [nativeSessions, setNativeSessions] = useState<NativeSessionSummary[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+
   useEffect(() => {
-    if (!visible || !paired) return;
-    if (projects.length > 0) return;
+    if (!visible) {
+      setPickedProject(null);
+      setNativeSessions([]);
+      setSessionsError(null);
+      return;
+    }
+    if (!paired || projects.length > 0) return;
     void refreshProjects(false);
   }, [paired, projects.length, refreshProjects, visible]);
 
@@ -77,11 +93,64 @@ export function RemoteProjectSheet({
     void refreshProjects(true).finally(() => setRefreshing(false));
   }, [refreshProjects]);
 
+  const openProjectSessions = useCallback(
+    async (project: RemoteProject) => {
+      setPickedProject(project);
+      setNativeSessions([]);
+      setSessionsError(null);
+      setSessionsLoading(true);
+      try {
+        const client = await getClient();
+        if (!client) {
+          setSessionsError('还没有连接电脑端');
+          return;
+        }
+        const list = await client.listNativeSessions(project.project_id, 30);
+        setNativeSessions(list);
+      } catch (err) {
+        setSessionsError(err instanceof Error ? err.message : '读取历史会话失败');
+      } finally {
+        setSessionsLoading(false);
+      }
+    },
+    [getClient],
+  );
+
+  const handleStartNew = useCallback(() => {
+    if (!pickedProject) return;
+    if (typeof startNewSession === 'function') {
+      startNewSession(pickedProject);
+      onClose();
+    } else {
+      onSelect(pickedProject);
+    }
+  }, [onClose, onSelect, pickedProject, startNewSession]);
+
+  const handlePickNativeSession = useCallback(
+    (session: NativeSessionSummary) => {
+      if (!pickedProject) return;
+      onClose();
+      void enterNativeSession(pickedProject, session);
+    },
+    [enterNativeSession, onClose, pickedProject],
+  );
+
   return (
     <Modal animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet" visible={visible}>
       <SafeAreaView edges={['top', 'bottom']} style={[styles.safe, { backgroundColor: theme.colors.bgElevated }]}>
         <View style={styles.header}>
-          <Text style={[styles.title, { color: theme.colors.text }]}>远程项目</Text>
+          {pickedProject ? (
+            <Pressable
+              accessibilityLabel="返回项目列表"
+              onPress={() => setPickedProject(null)}
+              style={styles.close}
+            >
+              <Text style={{ color: theme.colors.accent }}>‹ 返回</Text>
+            </Pressable>
+          ) : null}
+          <Text numberOfLines={1} style={[styles.title, { color: theme.colors.text }]}>
+            {pickedProject ? pickedProject.name : '远程项目'}
+          </Text>
           <Pressable accessibilityLabel="关闭远程项目选择" onPress={onClose} style={styles.close}>
             <Text style={{ color: theme.colors.accent }}>完成</Text>
           </Pressable>
@@ -91,9 +160,51 @@ export function RemoteProjectSheet({
           <View style={styles.emptyWrap}>
             <Text style={[styles.emptyTitle, { color: theme.colors.text }]}>还没有连接电脑端</Text>
             <Text style={[styles.emptyBody, { color: theme.colors.textSecondary }]}>
-              到「设置 → 接受服务端连接」打开开关，在电脑上确认 6 位数字后，这里会列出那台电脑上已授权的项目。
+              到「设置 → 接受服务端连接」打开开关，在电脑上确认 6 位数字后，这里会自动列出电脑上发现的项目与历史会话。
             </Text>
           </View>
+        ) : pickedProject ? (
+          <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+            <Button onPress={handleStartNew} title="+ 新建对话" variant="gradient" />
+
+            <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>
+              历史会话（选择后可直接在首页续聊）
+            </Text>
+
+            {sessionsLoading ? (
+              <ActivityIndicator color={theme.colors.textTertiary} size="small" />
+            ) : sessionsError !== null ? (
+              <Text style={[styles.error, { color: theme.colors.danger }]}>{sessionsError}</Text>
+            ) : nativeSessions.length === 0 ? (
+              <Text style={[styles.emptyBody, { color: theme.colors.textSecondary }]}>
+                该项目暂无原生历史会话，点击上方「+ 新建对话」即可开始。
+              </Text>
+            ) : (
+              nativeSessions.map((session) => (
+                <Pressable
+                  accessibilityLabel={`历史会话 ${session.title}`}
+                  accessibilityRole="button"
+                  key={`${session.agent}:${session.native_session_id}`}
+                  onPress={() => handlePickNativeSession(session)}
+                  style={({ pressed }) => [
+                    styles.card,
+                    {
+                      backgroundColor: theme.colors.card,
+                      borderColor: theme.colors.cardBorder,
+                    },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text numberOfLines={1} style={[styles.cardTitle, { color: theme.colors.text }]}>
+                    {session.title}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.cardMeta, { color: theme.colors.textSecondary }]}>
+                    {session.agent} · {session.message_count} 条消息 · {session.updated_at.slice(0, 16).replace('T', ' ')}
+                  </Text>
+                </Pressable>
+              ))
+            )}
+          </ScrollView>
         ) : (
           <>
             <View style={styles.hostRow}>
@@ -116,7 +227,7 @@ export function RemoteProjectSheet({
             <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
               {projects.length === 0 && !loading ? (
                 <Text style={[styles.emptyBody, { color: theme.colors.textSecondary }]}>
-                  这台电脑上还没有登记可执行的项目。请在电脑端的设置里添加工作区（授权目录）后刷新。
+                  电脑端暂未发现可执行的项目。请确认电脑端已安装并运行过 OpenCode / Claude / Codex，或在电脑端添加工作区后刷新。
                 </Text>
               ) : null}
 
@@ -130,7 +241,7 @@ export function RemoteProjectSheet({
                     accessibilityState={{ disabled, selected }}
                     disabled={disabled}
                     key={project.project_id}
-                    onPress={() => onSelect(project)}
+                    onPress={() => void openProjectSessions(project)}
                     style={({ pressed }) => [
                       styles.card,
                       {
@@ -248,13 +359,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   list: {
-    gap: spacing.md,
+    gap: spacing.sm,
     paddingBottom: spacing.xl,
-    paddingHorizontal: spacing.page,
-    paddingTop: spacing.xs,
+    paddingHorizontal: spacing.lg,
   },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.72,
   },
   refresh: {
     ...typography.footnote,
@@ -263,8 +373,15 @@ const styles = StyleSheet.create({
   safe: {
     flex: 1,
   },
+  sectionLabel: {
+    ...typography.footnote,
+    fontWeight: '600',
+    marginTop: spacing.sm,
+  },
   title: {
-    ...typography.title2,
-    fontWeight: '700',
+    ...typography.body,
+    flex: 1,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });

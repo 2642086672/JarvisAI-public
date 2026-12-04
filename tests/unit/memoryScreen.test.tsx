@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { Alert } from 'react-native';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import MemoryScreen from '../../app/(tabs)/memory';
+import type { UnifiedMemory } from '@/services/memory/types';
 
 jest.mock('expo-symbols', () => ({
   SymbolView: () => null,
@@ -13,123 +15,83 @@ jest.mock('expo-router', () => ({
 
 import { router as mockedRouter } from 'expo-router';
 
-const mockLoadOverview = jest.fn(async () => undefined);
-const mockLoadMemories = jest.fn(async () => undefined);
-const mockLoadCandidates = jest.fn(async () => undefined);
-const mockLoadMemoryOverview = jest.fn(async (_options?: { quiet?: boolean }) => undefined);
-const mockOrganizeMemoryOverview = jest.fn(async () => undefined);
-const mockUpdateMemory = jest.fn(async (_id: string, _content: string) => true);
-const mockRequestForget = jest.fn(async (_id: string) => true);
-const mockConfirmForget = jest.fn(async () => true);
-const mockCancelForget = jest.fn();
-const mockRefreshJmr = jest.fn(async () => undefined);
-const mockHydrate = jest.fn(async () => undefined);
-const mockRunGovernance = jest.fn(async (_kind: 'merge' | 'expire') => true);
-const mockPreviewGovernance = jest.fn(
-  async (_kind: 'merge' | 'expire') => '发现 1 组可自动合并的等价记忆。',
-);
-const mockReviewCandidate = jest.fn(async (_id: string, _decision: string) => undefined);
+const mockRefresh = jest.fn(async (_query?: string) => undefined);
+const mockCreateMemory = jest.fn(async (_content: string) => true);
+const mockUpdateMemory = jest.fn(async (_id: string, _patch: Record<string, unknown>) => true);
+const mockDeleteMemory = jest.fn(async (_id: string) => true);
+const mockSyncNow = jest.fn(async () => null);
 
-type MockState = Record<string, unknown>;
-
-const defaultState: MockState = {
-  settings: { enabled: true },
-  hydrate: mockHydrate,
-  error: null,
-  loading: false,
-  memories: [],
-  memoryTotal: 0,
-  overview: {
-    activeMemories: 0,
-    autoMemories: 0,
-    sensitivePending: 0,
-    lastUpdatedAt: null,
-  },
-  governance: {
-    active: 0,
-    archived: 0,
-    merged: 0,
-    deleted: 0,
-    auto_written: 0,
-    pending_sensitive: 0,
-    pending_conflicts: 0,
-    expiring: 0,
-    expired_pending: 0,
-    recent_events: [],
-  },
-  governanceBusy: false,
-  governanceMessage: null,
-  runGovernance: mockRunGovernance,
-  previewGovernance: mockPreviewGovernance,
-  candidates: [],
-  reviewCandidate: mockReviewCandidate,
-  loadOverview: mockLoadOverview,
-  loadMemories: mockLoadMemories,
-  loadCandidates: mockLoadCandidates,
-  loadMemoryOverview: mockLoadMemoryOverview,
-  organizeMemoryOverview: mockOrganizeMemoryOverview,
-  memoryOverview: null,
-  memoryOverviewLoading: false,
-  memoryOverviewRefreshing: false,
-  memoryOverviewError: null,
-  memoryOverviewOrganizing: false,
-  memoryOverviewOrganizeNote: null,
-  updateMemory: mockUpdateMemory,
-  requestForget: mockRequestForget,
-  confirmForget: mockConfirmForget,
-  cancelForget: mockCancelForget,
-  pendingTotal: 5,
-  refresh: mockRefreshJmr,
+type MockUnifiedState = {
+  backend: 'remote_desktop' | 'local_app';
+  degraded: boolean;
+  connected: boolean;
+  memoryCount: number;
+  pendingSyncCount: number;
+  items: readonly UnifiedMemory[];
+  total: number;
+  searchDegraded: boolean;
+  loading: boolean;
+  syncing: boolean;
+  error: string | null;
+  lastSyncedAt: string | null;
+  refresh: typeof mockRefresh;
+  createMemory: typeof mockCreateMemory;
+  updateMemory: typeof mockUpdateMemory;
+  deleteMemory: typeof mockDeleteMemory;
+  syncNow: typeof mockSyncNow;
 };
 
-let mockState: MockState = { ...defaultState };
+const defaultState: MockUnifiedState = {
+  backend: 'remote_desktop',
+  degraded: false,
+  connected: true,
+  memoryCount: 0,
+  pendingSyncCount: 0,
+  items: [],
+  total: 0,
+  searchDegraded: false,
+  loading: false,
+  syncing: false,
+  error: null,
+  lastSyncedAt: null,
+  refresh: mockRefresh,
+  createMemory: mockCreateMemory,
+  updateMemory: mockUpdateMemory,
+  deleteMemory: mockDeleteMemory,
+  syncNow: mockSyncNow,
+};
 
-jest.mock('@/stores/jmeStore', () => ({
-  useJmeStore: (selector: (value: MockState) => unknown) => selector(mockState),
+let mockState: MockUnifiedState = { ...defaultState };
+
+jest.mock('@/stores/unifiedMemoryStore', () => ({
+  useUnifiedMemoryStore: (selector: (value: MockUnifiedState) => unknown) => selector(mockState),
 }));
-
-jest.mock('@/stores/jmeManagementStore', () => ({
-  useJmeManagementStore: (selector: (value: MockState) => unknown) => selector(mockState),
-}));
-
-jest.mock('@/stores/jmrStore', () => ({
-  useJmrStore: (selector: (value: MockState) => unknown) => selector(mockState),
-}));
-
-jest.mock('@/services/jme/jmeProvider', () => ({
-  initializeJmeRuntime: jest.fn(async () => ({})),
-}));
-
-jest.mock('@/features/jmr', () => {
-  const React = require('react');
-  const RN = jest.requireActual('react-native') as typeof import('react-native');
-  return {
-    JmrWorkspace: () => React.createElement(RN.Text, null, 'JMR Workspace'),
-  };
-});
 
 const SAFE_AREA_METRICS = {
   frame: { height: 852, width: 393, x: 0, y: 0 },
   insets: { bottom: 34, left: 0, right: 0, top: 59 },
 };
 
-function memory(id: string, content: string, extra: Record<string, unknown> = {}) {
+function memory(
+  id: string,
+  content: string,
+  extra: Partial<UnifiedMemory> = {},
+): UnifiedMemory {
   return {
     id,
     content,
-    memory_type: 'PROFILE',
     summary: null,
-    status: 'ACTIVE',
+    memoryType: 'PROFILE',
     importance: 8,
     confidence: 0.9,
-    created_at: '2026-11-17T02:00:00Z',
-    updated_at: '2026-11-17T02:00:00Z',
-    metadata: { candidate_id: 'c1', extracted: true, engine: 'auto-memory' },
+    status: 'ACTIVE',
+    createdAt: '2026-11-17T02:00:00Z',
+    updatedAt: '2026-11-17T02:00:00Z',
     ...extra,
   };
 }
 
-function renderScreen() {
+async function renderScreen() {
   return render(
     <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>
       <MemoryScreen />
@@ -137,19 +99,14 @@ function renderScreen() {
   );
 }
 
-describe('memory screen (auto memory + JMR workspace)', () => {
+describe('memory screen (unifiedJmeService)', () => {
   beforeEach(() => {
     for (const fn of [
-      mockLoadOverview,
-      mockLoadMemories,
-      mockLoadCandidates,
-      mockLoadMemoryOverview,
-      mockOrganizeMemoryOverview,
+      mockRefresh,
+      mockCreateMemory,
       mockUpdateMemory,
-      mockRequestForget,
-      mockConfirmForget,
-      mockRefreshJmr,
-      mockHydrate,
+      mockDeleteMemory,
+      mockSyncNow,
     ]) {
       fn.mockClear();
     }
@@ -159,266 +116,133 @@ describe('memory screen (auto memory + JMR workspace)', () => {
 
   afterEach(() => {
     cleanup();
+    jest.restoreAllMocks();
   });
 
-  it('renders real overview counts and auto memory without demo wording', async () => {
+  it('loads via unifiedMemoryStore and shows remote desktop JME mode', async () => {
     mockState = {
       ...mockState,
-      memories: [memory('m1', '我叫梅凯龙')],
-      memoryTotal: 1,
-      overview: {
-        activeMemories: 1,
-        autoMemories: 1,
-        sensitivePending: 2,
-        lastUpdatedAt: '2026-11-17T02:00:00Z',
-      },
+      backend: 'remote_desktop',
+      memoryCount: 1,
+      total: 1,
+      items: [memory('m1', '我叫梅凯龙')],
+    };
+    await renderScreen();
+
+    await waitFor(() => {
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText('桌面端 JME')).toBeTruthy();
+    expect(screen.getByText(/当前已连接桌面端内置 JME（共 1 条记忆）/)).toBeTruthy();
+    expect(screen.getByText('我叫梅凯龙')).toBeTruthy();
+  });
+
+  it('shows local offline JME mode cleanly when degraded without fetch failed banner', async () => {
+    mockState = {
+      ...mockState,
+      backend: 'local_app',
+      degraded: true,
+      memoryCount: 2,
+      pendingSyncCount: 1,
+      total: 2,
+      items: [memory('m1', '离线记录', { pendingSync: true })],
+    };
+    await renderScreen();
+
+    expect(await screen.findByText('本地离线 JME')).toBeTruthy();
+    expect(screen.getByText(/桌面端暂不可达，已无缝切换为本地离线 JME（待同步 1 条）/)).toBeTruthy();
+    expect(screen.queryByText(/fetch failed/i)).toBeNull();
+  });
+
+  it('filters memories by query and type', async () => {
+    mockState = {
+      ...mockState,
+      memoryCount: 2,
+      total: 2,
+      items: [
+        memory('m1', '我叫梅凯龙', { memoryType: 'PROFILE' }),
+        memory('m2', '项目使用 Expo Router', { memoryType: 'PROJECT' }),
+      ],
     };
     await renderScreen();
 
     expect(await screen.findByText('我叫梅凯龙')).toBeTruthy();
-    expect(screen.getAllByText('自动写入').length).toBeGreaterThan(0);
-    expect(screen.getByText(/2 条敏感信息已保护/)).toBeTruthy();
-    expect(screen.queryByText(/演示数据/)).toBeNull();
-    expect(mockLoadOverview).toHaveBeenCalled();
+    expect(screen.getByText('项目使用 Expo Router')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('搜索记忆'), 'Expo');
+    await waitFor(() => {
+      expect(screen.queryByText('我叫梅凯龙')).toBeNull();
+    });
+    expect(screen.getByText('项目使用 Expo Router')).toBeTruthy();
   });
 
-  it('filters memories by text without mutating data', async () => {
+  it('supports creating, editing, and deleting a memory through unifiedMemoryStore', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
+      const confirm = buttons?.find((b) => b.style === 'destructive');
+      confirm?.onPress?.();
+    });
+
     mockState = {
       ...mockState,
-      memories: [memory('a', '真实记忆A'), memory('b', '另一条B')],
-      memoryTotal: 2,
+      memoryCount: 1,
+      total: 1,
+      items: [memory('m1', '原始记忆内容')],
     };
     await renderScreen();
 
-    await fireEvent.changeText(screen.getByLabelText('搜索记忆'), 'A');
-    expect(screen.getByText('1 / 2 条记忆')).toBeTruthy();
-    expect(screen.queryByText('另一条B')).toBeNull();
-  });
-
-  it('shows loading state without pretending data exists', async () => {
-    mockState = { ...defaultState, loading: true };
-    await renderScreen();
-    expect(await screen.findByText('正在读取 JME 记忆…')).toBeTruthy();
-  });
-
-  it('shows an empty result as empty, not failure', async () => {
-    mockState = { ...defaultState, loading: false, memories: [], memoryTotal: 0 };
-    await renderScreen();
-    expect(await screen.findByText('暂无记忆')).toBeTruthy();
-  });
-
-  it('renders JMR workspace inside the pending tab, not a fifth tab', async () => {
-    await renderScreen();
-    await screen.findByText('整理');
-    await fireEvent.press(screen.getByText('整理'));
-    expect(await screen.findByText('JMR Workspace')).toBeTruthy();
-  });
-
-  it('loads the memory overview on mount and shows real excerpts', async () => {
-    mockState = {
-      ...mockState,
-      memories: [memory('m1', '我叫梅凯龙')],
-      memoryTotal: 1,
-      memoryOverview: {
-        generated_at: '2026-11-18T08:00:00Z',
-        source_version: 'v1',
-        eligible_count: 1,
-        excluded_count: 0,
-        excluded_reasons: {},
-        recent_days: 30,
-        recent_min_importance: 6.5,
-        ai_enhanced: false,
-        categories: [
-          {
-            key: 'profile',
-            title: '个人画像',
-            summary: '我叫梅凯龙',
-            item_count: 1,
-            items: [
-              {
-                memory_id: 'm1',
-                memory_type: 'PROFILE',
-                excerpt: '我叫梅凯龙',
-                created_at: '2026-11-17T02:00:00Z',
-                updated_at: '2026-11-17T02:00:00Z',
-              },
-            ],
-            truncated: false,
-            uncertain: false,
-            conflicts: [],
-            available: true,
-          },
-        ],
-      },
-    };
-    await renderScreen();
-    await fireEvent.press(await screen.findByTestId('memory-overview-toggle'));
-
-    expect(screen.getByTestId('memory-overview-summary-profile')).toBeTruthy();
-    expect(mockLoadMemoryOverview).toHaveBeenCalled();
-  });
-
-  it('opens the original memory from an overview excerpt', async () => {
-    mockState = {
-      ...mockState,
-      memories: [memory('m1', '我叫梅凯龙')],
-      memoryTotal: 1,
-      memoryOverview: {
-        generated_at: '2026-11-18T08:00:00Z',
-        source_version: 'v1',
-        eligible_count: 1,
-        excluded_count: 0,
-        excluded_reasons: {},
-        recent_days: 30,
-        recent_min_importance: 6.5,
-        ai_enhanced: false,
-        categories: [
-          {
-            key: 'profile',
-            title: '个人画像',
-            summary: '我叫梅凯龙',
-            item_count: 1,
-            items: [
-              {
-                memory_id: 'm1',
-                memory_type: 'PROFILE',
-                excerpt: '我叫梅凯龙',
-                created_at: '2026-11-17T02:00:00Z',
-                updated_at: '2026-11-17T02:00:00Z',
-              },
-            ],
-            truncated: false,
-            uncertain: false,
-            conflicts: [],
-            available: true,
-          },
-        ],
-      },
-    };
-    await renderScreen();
-    await fireEvent.press(await screen.findByTestId('memory-overview-toggle'));
-
-    await fireEvent.press(screen.getByLabelText('查看原始记忆：我叫梅凯龙'));
-    expect(await screen.findByText('编辑记忆')).toBeTruthy();
-  });
-
-  it('shows the overview empty state when nothing is eligible', async () => {
-    mockState = {
-      ...mockState,
-      memoryOverview: {
-        generated_at: '2026-11-18T08:00:00Z',
-        source_version: 'v1',
-        eligible_count: 0,
-        excluded_count: 0,
-        excluded_reasons: {},
-        recent_days: 30,
-        recent_min_importance: 6.5,
-        ai_enhanced: false,
-        categories: [],
-      },
-    };
-    await renderScreen();
-    await fireEvent.press(await screen.findByTestId('memory-overview-toggle'));
-    expect(await screen.findByText(/暂无可用于汇总的记忆/)).toBeTruthy();
-  });
-
-  it('hides the overview panel inside the 整理 tab', async () => {
-    await renderScreen();
-    await screen.findByText('整理');
-    expect(screen.getByText('记忆汇总')).toBeTruthy();
-    await fireEvent.press(screen.getByText('整理'));
-    expect(screen.queryByText('记忆汇总')).toBeNull();
-  });
-
-  it('opens edit modal and saves through the store', async () => {
-    mockState = { ...mockState, memories: [memory('m1', '旧内容')], memoryTotal: 1 };
-    await renderScreen();
-
-    await screen.findByText('修改');
-    await fireEvent.press(screen.getByText('修改'));
-    expect(screen.getByText('编辑记忆')).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText('记忆内容'), '新内容');
+    await fireEvent.press(await screen.findByText('新增'));
+    await fireEvent.changeText(await screen.findByPlaceholderText('输入记忆内容'), '新增的长期记忆');
     await fireEvent.press(screen.getByText('保存修改'));
-
     await waitFor(() => {
-      expect(mockUpdateMemory).toHaveBeenCalledWith('m1', '新内容');
+      expect(mockCreateMemory).toHaveBeenCalledWith('新增的长期记忆');
     });
-  });
 
-  it('requests a two-step forget and never deletes directly', async () => {
-    mockState = { ...mockState, memories: [memory('m1', '要遗忘的记忆')], memoryTotal: 1 };
-    await renderScreen();
+    await fireEvent.press(screen.getByText('修改'));
+    await fireEvent.changeText(await screen.findByPlaceholderText('输入记忆内容'), '修改后的记忆');
+    await fireEvent.press(screen.getByText('保存修改'));
+    await waitFor(() => {
+      expect(mockUpdateMemory).toHaveBeenCalledWith('m1', { content: '修改后的记忆' });
+    });
 
-    await screen.findByText('遗忘');
     await fireEvent.press(screen.getByText('遗忘'));
+    expect(alertSpy).toHaveBeenCalled();
     await waitFor(() => {
-      expect(mockRequestForget).toHaveBeenCalledWith('m1');
-    });
-    expect(mockConfirmForget).not.toHaveBeenCalled();
-  });
-
-  it('shows an explicit error banner instead of pretending success', async () => {
-    mockState = { ...defaultState, error: 'JME 拒绝访问。' };
-    await renderScreen();
-    expect(await screen.findByText('操作失败')).toBeTruthy();
-    expect(screen.getByText('JME 拒绝访问。')).toBeTruthy();
-  });
-
-  it('refresh calls all real readers', async () => {
-    await renderScreen();
-    await screen.findByText('刷新');
-    await fireEvent.press(screen.getByText('刷新'));
-    await waitFor(() => {
-      expect(mockLoadOverview).toHaveBeenCalled();
-      expect(mockLoadMemories).toHaveBeenCalled();
-      expect(mockLoadCandidates).toHaveBeenCalled();
-      expect(mockRefreshJmr).toHaveBeenCalled();
+      expect(mockDeleteMemory).toHaveBeenCalledWith('m1');
     });
   });
 
-  it('shows automatic memory counts and no per-item approval for ordinary memories', async () => {
+  it('switches to organize tab and renders unified status counts and sync button', async () => {
     mockState = {
-      ...defaultState,
-      overview: {
-        activeMemories: 3,
-        autoMemories: 3,
-        sensitivePending: 0,
-        lastUpdatedAt: '2026-11-17T02:00:00Z',
-      },
+      ...mockState,
+      backend: 'local_app',
+      memoryCount: 3,
+      pendingSyncCount: 2,
+      total: 3,
+      items: [
+        memory('m1', '活跃一'),
+        memory('m2', '活跃二'),
+        memory('m3', '已归档', { status: 'ARCHIVED' }),
+      ],
     };
     await renderScreen();
 
-    expect(await screen.findByText('自动保存')).toBeTruthy();
-    // Ordinary memories must never expose an approve button.
-    expect(screen.queryByText('批准')).toBeNull();
-    expect(screen.queryByText('拒绝')).toBeNull();
+    fireEvent.press(screen.getByTestId('memory-primary-action'));
+
+    expect(await screen.findByText('本地离线 JME · 整理与同步状态')).toBeTruthy();
+    expect(screen.getByText('长期记忆总数')).toBeTruthy();
+    expect(screen.getByText('自动保存 / 活跃')).toBeTruthy();
+    expect(screen.getByText('待同步变更')).toBeTruthy();
+    expect(screen.getByText('待确认项')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('立即同步'));
+    await waitFor(() => {
+      expect(mockSyncNow).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it('delegates governance actions to the care center instead of duplicating them', async () => {
+  it('navigates to JKG screen from knowledge graph card', async () => {
     await renderScreen();
-
-    // The memory list must not contain the old one-tap governance buttons.
-    expect(screen.queryByText('整理重复')).toBeNull();
-    expect(screen.queryByText('清理过期')).toBeNull();
-
-    await fireEvent.press(await screen.findByText('整理'));
-    expect(await screen.findByText('JMR Workspace')).toBeTruthy();
-  });
-
-  it('sends the primary gradient action to the existing JMR review workspace', async () => {
-    await renderScreen();
-
-    await fireEvent.press(screen.getByText('候选审批 / JMR 审核'));
-    expect(await screen.findByText('JMR Workspace')).toBeTruthy();
-  });
-
-  it('keeps the read-only JKG graph entry and only navigates, never writes', async () => {
-    await renderScreen();
-
-    expect(screen.getByText('知识图谱')).toBeTruthy();
-    expect(screen.queryByText(/添加记忆/)).toBeNull();
-    await fireEvent.press(screen.getByText('知识图谱'));
+    fireEvent.press(await screen.findByText('知识图谱'));
     expect(mockedRouter.push).toHaveBeenCalledWith('/jkg');
   });
 });
-

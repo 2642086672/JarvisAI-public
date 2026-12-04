@@ -504,6 +504,11 @@ export class LocalAppJmeProvider implements IMemoryProvider {
     try {
       await this.db.withTransactionAsync(async () => {
         for (const item of items) {
+          const isDeleted = item.status === 'FORGOTTEN' ? 1 : 0;
+          const syncSeq =
+            typeof item.syncSeq === 'number' && Number.isFinite(item.syncSeq) && item.syncSeq >= 0
+              ? Math.trunc(item.syncSeq)
+              : 0;
           const searchText = [item.content, item.summary ?? '']
             .filter((part) => part.length > 0)
             .join(' ');
@@ -511,7 +516,7 @@ export class LocalAppJmeProvider implements IMemoryProvider {
             `INSERT INTO jme_memories
                (id, content, summary, search_text, memory_type, importance, confidence,
                 status, created_at, updated_at, deleted, sync_seq)
-             VALUES (?,?,?,?,?,?,?,?,?,?,0,0)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
              ON CONFLICT(id) DO UPDATE SET
                content = excluded.content,
                summary = excluded.summary,
@@ -520,8 +525,14 @@ export class LocalAppJmeProvider implements IMemoryProvider {
                importance = excluded.importance,
                confidence = excluded.confidence,
                status = excluded.status,
-               updated_at = excluded.updated_at
-             WHERE excluded.updated_at > jme_memories.updated_at`,
+               updated_at = excluded.updated_at,
+               deleted = excluded.deleted,
+               sync_seq = CASE
+                 WHEN excluded.sync_seq > jme_memories.sync_seq THEN excluded.sync_seq
+                 ELSE jme_memories.sync_seq
+               END
+             WHERE excluded.updated_at > jme_memories.updated_at
+                OR excluded.deleted != jme_memories.deleted`,
             [
               item.id,
               item.content,
@@ -533,6 +544,8 @@ export class LocalAppJmeProvider implements IMemoryProvider {
               item.status,
               item.createdAt,
               item.updatedAt,
+              isDeleted,
+              syncSeq,
             ],
           );
           // 旧数据胜出时 SQLite 的 changes 为 0；如实计数而不是把「没改」算成「改了」。
@@ -549,6 +562,44 @@ export class LocalAppJmeProvider implements IMemoryProvider {
       throw new MemoryProviderError('storage_failed');
     }
     return applied;
+  }
+
+  private async ensureSyncMetaTable(): Promise<void> {
+    await this.db.runAsync(
+      `CREATE TABLE IF NOT EXISTS jme_sync_meta (
+         key   TEXT PRIMARY KEY,
+         value TEXT NOT NULL
+       )`,
+    );
+  }
+
+  /** 读取增量拉取游标 ``jme_last_pulled_seq``（初始为 0）。 */
+  async getLastPulledSeq(): Promise<number> {
+    try {
+      await this.ensureSyncMetaTable();
+      const row = await this.db.getFirstAsync<{ value: string }>(
+        `SELECT value FROM jme_sync_meta WHERE key = 'jme_last_pulled_seq'`,
+      );
+      const parsed = Number(row?.value ?? 0);
+      return Number.isFinite(parsed) && parsed >= 0 ? Math.trunc(parsed) : 0;
+    } catch {
+      throw new MemoryProviderError('storage_failed');
+    }
+  }
+
+  /** 推进增量拉取游标 ``jme_last_pulled_seq``。 */
+  async setLastPulledSeq(seq: number): Promise<void> {
+    const normalized = Number.isFinite(seq) && seq >= 0 ? Math.trunc(seq) : 0;
+    try {
+      await this.ensureSyncMetaTable();
+      await this.db.runAsync(
+        `INSERT INTO jme_sync_meta (key, value) VALUES ('jme_last_pulled_seq', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        [String(normalized)],
+      );
+    } catch {
+      throw new MemoryProviderError('storage_failed');
+    }
   }
 
   private async enqueueLocked(

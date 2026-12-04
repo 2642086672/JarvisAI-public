@@ -24,6 +24,7 @@ import { logger } from '@/utils/logger';
 import {
   isTerminalRun,
   RemoteError,
+  type NativeSessionSummary,
   type RemoteAgentClient,
   type RemoteProject,
   type RemoteRun,
@@ -54,6 +55,8 @@ export interface RemoteTurnView {
 interface RemoteSessionState {
   project: RemoteProject | null;
   sessionId: string | null;
+  nativeSessionId: string | null;
+  nativeAgent: string | null;
   turns: readonly RemoteTurnView[];
   /** 当前/最近一次运行。 */
   run: RemoteRun | null;
@@ -67,6 +70,8 @@ interface RemoteSessionState {
   supportsResume: boolean;
 
   enterProject: (project: RemoteProject) => Promise<void>;
+  startNewSession: (project: RemoteProject) => void;
+  enterNativeSession: (project: RemoteProject, nativeSession: NativeSessionSummary) => Promise<void>;
   selectSession: (sessionId: string) => Promise<void>;
   send: (text: string) => Promise<boolean>;
   runTurn: () => Promise<boolean>;
@@ -180,6 +185,8 @@ export const useRemoteSessionStore = create<RemoteSessionState>((set, get) => {
   return {
     project: null,
     sessionId: null,
+    nativeSessionId: null,
+    nativeAgent: null,
     turns: [],
     run: null,
     liveLines: [],
@@ -193,6 +200,8 @@ export const useRemoteSessionStore = create<RemoteSessionState>((set, get) => {
       set({
         project,
         sessionId: null,
+        nativeSessionId: null,
+        nativeAgent: null,
         turns: [],
         run: null,
         liveLines: [],
@@ -211,6 +220,67 @@ export const useRemoteSessionStore = create<RemoteSessionState>((set, get) => {
         }
       }
       set({ phase: 'ready' });
+    },
+
+    startNewSession: (project) => {
+      get().stopPolling();
+      set({
+        project,
+        sessionId: null,
+        nativeSessionId: null,
+        nativeAgent: project.default_agent ?? project.available_agents[0] ?? null,
+        turns: [],
+        run: null,
+        liveLines: [],
+        progress: null,
+        phase: 'ready',
+        error: null,
+        supportsResume: false,
+      });
+    },
+
+    enterNativeSession: async (project, nativeSession) => {
+      get().stopPolling();
+      set({
+        project,
+        sessionId: null,
+        nativeSessionId: nativeSession.native_session_id,
+        nativeAgent: nativeSession.agent,
+        turns: [],
+        run: null,
+        liveLines: [],
+        progress: null,
+        phase: 'loading',
+        error: null,
+        supportsResume: true,
+      });
+      const client = await resolveClient();
+      if (client === null) {
+        set({ phase: 'error', error: '还没有连接电脑端，无法读取历史会话。' });
+        return;
+      }
+      try {
+        const result = await client.getNativeSessionMessages(
+          nativeSession.agent,
+          nativeSession.native_session_id,
+          50,
+        );
+        set({
+          turns: mapTurns(
+            result.messages.map((m) => ({
+              role: m.role,
+              text: m.text,
+              at: m.at,
+              run_id: null,
+              status: null,
+            })),
+          ),
+          phase: 'ready',
+          error: null,
+        });
+      } catch (error) {
+        set({ phase: 'error', error: messageOf(error) });
+      }
     },
 
     selectSession: async (sessionId) => {
@@ -246,16 +316,24 @@ export const useRemoteSessionStore = create<RemoteSessionState>((set, get) => {
         ],
       });
       try {
+        const currentSessionId = get().sessionId;
+        const currentNativeId = get().nativeSessionId;
+        const currentNativeAgent = get().nativeAgent;
         const result = await client.sendMessage(project.project_id, {
           message: trimmed,
-          ...(get().sessionId === null ? {} : { sessionId: get().sessionId as string }),
+          ...(currentSessionId === null ? {} : { sessionId: currentSessionId }),
+          ...(currentSessionId === null && currentNativeAgent ? { agent: currentNativeAgent } : {}),
+          ...(currentNativeId ? { nativeSessionId: currentNativeId } : {}),
         });
         set({
           sessionId: result.session_id,
+          nativeSessionId: result.native_session_id ?? currentNativeId,
           phase: 'ready',
           supportsResume: result.supports_resume ?? get().supportsResume,
         });
-        await refreshFromServer();
+        if (currentSessionId !== null || currentNativeId === null) {
+          await refreshFromServer();
+        }
       } catch (error) {
         set({ turns: previous, phase: 'error', error: messageOf(error) });
         return false;
@@ -271,9 +349,13 @@ export const useRemoteSessionStore = create<RemoteSessionState>((set, get) => {
       }
       const client = await resolveClient();
       if (client === null) return false;
+      const nativeSessionId = get().nativeSessionId;
       set({ phase: 'running', error: null, liveLines: [], progress: null });
       try {
-        const result = await client.runSession(sessionId);
+        const result = await client.runSession(
+          sessionId,
+          nativeSessionId ? { nativeSessionId } : {},
+        );
         set({
           run: result.run,
           supportsResume: result.supports_resume,
@@ -372,6 +454,8 @@ export const useRemoteSessionStore = create<RemoteSessionState>((set, get) => {
       set({
         project: null,
         sessionId: null,
+        nativeSessionId: null,
+        nativeAgent: null,
         turns: [],
         run: null,
         liveLines: [],

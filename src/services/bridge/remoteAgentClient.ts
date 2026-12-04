@@ -163,6 +163,32 @@ export interface RemoteProject {
   locked?: boolean;
   git?: { branch: string; dirty_count: number } | null;
   last_session_id: string | null;
+  source?: 'workspace' | 'discovered';
+  source_agents?: string[];
+  last_active_at?: string | null;
+}
+
+export interface NativeSessionSummary {
+  native_session_id: string;
+  agent: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export interface NativeSessionMessage {
+  role: 'user' | 'agent';
+  text: string;
+  at: string;
+}
+
+export interface NativeSessionMessagesResult {
+  agent: string;
+  native_session_id: string;
+  messages: NativeSessionMessage[];
+  total: number;
+  has_more: boolean;
 }
 
 export interface RemoteProjectList {
@@ -245,6 +271,7 @@ export interface RemoteMessageResult {
   accepted: boolean;
   turn_count: number;
   supports_resume?: boolean;
+  native_session_id?: string | null;
 }
 
 export interface RemoteRunResult {
@@ -325,6 +352,9 @@ export function mapProject(raw: unknown): RemoteProject | null {
             dirty_count: asInt(git.dirty_count) ?? 0,
           },
     last_session_id: asText(row.last_session_id),
+    source: row.source === 'discovered' ? 'discovered' : 'workspace',
+    source_agents: asStringList(row.source_agents),
+    last_active_at: asText(row.last_active_at),
   };
 }
 
@@ -561,9 +591,67 @@ export class RemoteAgentClient {
    * 故意不在这里起进程：断网重发时，重试只会在会话里多一条一样的话（可见、
    * 可删），而不是多起一个 Agent 进程（不可见、占写锁、烧配额）。
    */
+  async listNativeSessions(projectId: string, limit = 30): Promise<NativeSessionSummary[]> {
+    const payload = await this.request<JsonRecord>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/native-sessions`,
+      { query: { limit } },
+    );
+    if (!Array.isArray(payload.sessions)) return [];
+    const out: NativeSessionSummary[] = [];
+    for (const raw of payload.sessions) {
+      const row = asRecord(raw);
+      if (!row) continue;
+      const id = asText(row.native_session_id);
+      const agent = asText(row.agent);
+      if (!id || !agent) continue;
+      out.push({
+        native_session_id: id,
+        agent,
+        title: asText(row.title) ?? '历史会话',
+        created_at: asText(row.created_at) ?? '',
+        updated_at: asText(row.updated_at) ?? '',
+        message_count: asInt(row.message_count) ?? 0,
+      });
+    }
+    return out;
+  }
+
+  async getNativeSessionMessages(
+    agent: string,
+    sessionId: string,
+    limit = 50,
+  ): Promise<NativeSessionMessagesResult> {
+    const payload = await this.request<JsonRecord>(
+      `/bridge/native-sessions/${encodeURIComponent(agent)}/${encodeURIComponent(sessionId)}/messages`,
+      { query: { limit } },
+    );
+    const messages: NativeSessionMessage[] = Array.isArray(payload.messages)
+      ? payload.messages
+          .map((raw) => {
+            const row = asRecord(raw);
+            if (!row) return null;
+            const text = asText(row.text);
+            if (!text) return null;
+            return {
+              role: (row.role === 'agent' ? 'agent' : 'user') as 'user' | 'agent',
+              text,
+              at: asText(row.at) ?? '',
+            };
+          })
+          .filter((item): item is NativeSessionMessage => item !== null)
+      : [];
+    return {
+      agent: asText(payload.agent) ?? agent,
+      native_session_id: asText(payload.native_session_id) ?? sessionId,
+      messages,
+      total: asInt(payload.total) ?? messages.length,
+      has_more: payload.has_more === true,
+    };
+  }
+
   async sendMessage(
     projectId: string,
-    body: { message: string; sessionId?: string; agent?: string },
+    body: { message: string; sessionId?: string; agent?: string; nativeSessionId?: string },
   ): Promise<RemoteMessageResult> {
     const payload = await this.request<JsonRecord>(
       `/bridge/projects/${encodeURIComponent(projectId)}/messages`,
@@ -573,6 +661,7 @@ export class RemoteAgentClient {
           message: body.message,
           ...(body.sessionId === undefined ? {} : { session_id: body.sessionId }),
           ...(body.agent === undefined ? {} : { agent: body.agent }),
+          ...(body.nativeSessionId === undefined ? {} : { native_session_id: body.nativeSessionId }),
         },
       },
     );
@@ -585,6 +674,7 @@ export class RemoteAgentClient {
       accepted: payload.accepted === true,
       turn_count: asInt(payload.turn_count) ?? 0,
       supports_resume: typeof payload.supports_resume === 'boolean' ? payload.supports_resume : undefined,
+      native_session_id: asText(payload.native_session_id),
     };
   }
 
@@ -596,7 +686,12 @@ export class RemoteAgentClient {
    */
   async runSession(
     sessionId: string,
-    body: { model?: string; timeoutSeconds?: number; requireApproval?: boolean } = {},
+    body: {
+      model?: string;
+      timeoutSeconds?: number;
+      requireApproval?: boolean;
+      nativeSessionId?: string;
+    } = {},
   ): Promise<RemoteRunResult> {
     const payload = await this.request<JsonRecord>(
       `/bridge/sessions/${encodeURIComponent(sessionId)}/runs`,
@@ -606,6 +701,7 @@ export class RemoteAgentClient {
         body: {
           ...(body.model === undefined ? {} : { model: body.model }),
           ...(body.timeoutSeconds === undefined ? {} : { timeout_seconds: body.timeoutSeconds }),
+          ...(body.nativeSessionId === undefined ? {} : { native_session_id: body.nativeSessionId }),
           require_approval: body.requireApproval ?? true,
         },
       },

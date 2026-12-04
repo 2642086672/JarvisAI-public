@@ -21,6 +21,7 @@ export type ProjectScopeBarProps = {
   /** 本机记忆范围（MCE 项目 id）或远程项目 id；null = 未绑定。 */
   projectId: string | null;
   projectName: string | null;
+  paired?: boolean;
   onOpenPicker: () => void;
   /** 远程模式下退出，回到本机聊天。 */
   onExitRemote?: () => void;
@@ -30,6 +31,7 @@ export function ProjectScopeBar({
   mode,
   projectId,
   projectName,
+  paired = false,
   onOpenPicker,
   onExitRemote,
 }: ProjectScopeBarProps) {
@@ -80,7 +82,9 @@ export function ProjectScopeBar({
               : '远程项目'
             : bound
               ? `项目 · ${label}`
-              : '关联项目'}
+              : paired
+                ? '远程项目'
+                : '关联项目'}
         </Text>
         <View style={styles.trailing}>
           <Text maxFontSizeMultiplier={1.3} style={[styles.hint, { color: theme.colors.textTertiary }]}>

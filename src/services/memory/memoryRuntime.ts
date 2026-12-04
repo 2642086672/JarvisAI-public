@@ -11,6 +11,7 @@
  * 3. 未配对（无地址或无令牌）时 ``remote`` 为 null，服务直接走本机，
  *    不会因为缺配置而抛错。
  */
+import { AppState, type AppStateStatus } from 'react-native';
 import { getDatabase } from '@/services/database/connection';
 import {
   getDesktopLinkStore,
@@ -23,10 +24,26 @@ import {
 import type { JmeSettings } from '@/types/jme';
 import { LocalAppJmeProvider } from './localAppJmeProvider';
 import { RemoteDesktopJmeProvider } from './remoteDesktopJmeProvider';
-import { UnifiedJmeService, setUnifiedJmeService } from './unifiedJmeService';
+import { UnifiedJmeService, getUnifiedJmeService, setUnifiedJmeService } from './unifiedJmeService';
 
 let building: Promise<AssembledMemoryRuntime> | null = null;
 let generation = 0;
+let appStateSubscription: { remove: () => void } | null = null;
+
+function ensureForegroundSyncListener(): void {
+  if (appStateSubscription !== null || typeof AppState?.addEventListener !== 'function') {
+    return;
+  }
+  appStateSubscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+    if (nextState !== 'active') {
+      return;
+    }
+    const service = getUnifiedJmeService();
+    if (service !== null) {
+      service.scheduleSync();
+    }
+  });
+}
 
 export interface AssembledMemoryRuntime {
   service: UnifiedJmeService;
@@ -99,6 +116,10 @@ export async function initializeUnifiedMemory(): Promise<AssembledMemoryRuntime>
   const pending = assemble().then((runtime) => {
     if (generation === current) {
       setUnifiedJmeService(runtime.service);
+      ensureForegroundSyncListener();
+      if (runtime.remote !== null) {
+        runtime.service.scheduleSync();
+      }
     }
     return runtime;
   });
@@ -117,6 +138,7 @@ export async function initializeUnifiedMemory(): Promise<AssembledMemoryRuntime>
 export async function refreshUnifiedMemory(): Promise<AssembledMemoryRuntime> {
   generation += 1;
   building = null;
+  getUnifiedJmeService()?.invalidate?.();
   setUnifiedJmeService(null);
   return initializeUnifiedMemory();
 }
@@ -125,6 +147,7 @@ export async function refreshUnifiedMemory(): Promise<AssembledMemoryRuntime> {
 export function setMemoryRuntimeForTests(next: UnifiedJmeService | null): void {
   generation += 1;
   building = null;
+  getUnifiedJmeService()?.invalidate?.();
   setUnifiedJmeService(next);
 }
 
