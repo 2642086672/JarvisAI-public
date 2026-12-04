@@ -1,14 +1,26 @@
-# Jarvis Desktop V1 — macOS 一体化后台与控制台
+# Jarvis Desktop V1 — macOS / Windows 一体化后台与控制台
 
-一台 Mac 上开箱即用的 Jarvis 桌面端：**Python 守护进程（FastAPI）+ 构建后的 React 控制台同源托管 + macOS 启动脚本**。
+一台电脑上开箱即用的 Jarvis 桌面端：**Python 守护进程（FastAPI）+ 构建后的 React 控制台同源托管 + 启动脚本**。
 V1 不依赖 Rust / Xcode 重型编译，单命令即启，后续可无缝套壳 Tauri 2；协议层已经为 Windows 端与 Linux 远程中枢预留。
 
 ```
 desktop/
-├── daemon/    FastAPI 后台（桥接引擎 / JME 代理 / CC Switch 成本 / 模型注册表）
-├── web/       Vite + React + TS 控制台（Bridge / Memory / Cost / Models）
-└── mac/       一键启动、停止、LaunchAgent、托盘状态
+├── daemon/    FastAPI 后台（桥接引擎 / JME 代理 / CC Switch 成本 / 模型注册表 / 扫码配对）
+├── web/       Vite + React + TS 控制台（Bridge / Memory / Cost / Models / Pairing）
+├── mac/       一键启动、停止、LaunchAgent、托盘状态
+└── win/       一键启动、停止、状态查看、Windows 端到端自检
 ```
+
+平台差异（Windows 与 macOS）只在三层出现，其余代码完全共用：
+
+| 关注点 | macOS / POSIX | Windows |
+| --- | --- | --- |
+| 平台标识 | `app/sysinfo.py: platform_name()` → `darwin` | → `win32`（`platform_label()` 给人类可读的 `Windows`） |
+| 进程组 | `start_new_session=True` + `os.killpg` | `CREATE_NEW_PROCESS_GROUP` + `taskkill /PID <pid> /T /F` |
+| CLI 探测 | `PATH` + 可执行位 + shebang | `PATH` + `PATHEXT`（`.exe/.cmd/.bat/.ps1`）+ 每用户安装目录 |
+| 子进程编码 | 继承 UTF-8 locale | 强制 `PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`、`PYTHONLEGACYWINDOWSSTDIO=0` |
+| CC Switch 只读 URI | `file:///home/...?mode=ro` | `file:///C:/...?mode=ro`（盘符不能落进 scheme） |
+| 监听地址 | 默认回环，跨设备走 SSH 隧道 | 默认 `0.0.0.0`（手机扫码需要），可用 `-BindHost 127.0.0.1` 收回 |
 
 ---
 

@@ -21,6 +21,7 @@ import { useJkgStore, type JkgPhase } from '@/stores/jkgStore';
 import { useJailbreakStore } from '@/stores/jailbreakStore';
 import { JmeSettingsSection } from '@/features/jme/JmeSettingsSection';
 import { PcBridgeSettingsSection } from '@/features/bridge/PcBridgeSettingsSection';
+import { PairingScanPanel, usePairingDeepLink } from '@/features/pairing/PairingScanPanel';
 import { WebSearchSettingsModal } from '@/features/settings/WebSearchSettingsModal';
 import type { ThemePreference } from '@/types/settings';
 import { JAILBREAK_LEVEL_LABELS } from '@/types/jailbreak';
@@ -64,6 +65,9 @@ export default function SettingsScreen() {
   );
   const appInfo = getAppInfo();
   const [webSearchOpen, setWebSearchOpen] = useState(false);
+  // DESKTOP-WIN-QR-V1：系统相机扫到 `jarvisai://pair?...` 会直接打开本 App，
+  // 这里把该深链接住并交给配对面板自动兑现（码只能用一次，重放会 410）。
+  const pairingUri = usePairingDeepLink();
 
   const hydratePersonas = usePersonaStore((state) => state.hydrate);
   const hydrateProviders = useProviderStore((state) => state.hydrate);
@@ -203,6 +207,8 @@ export default function SettingsScreen() {
       <JmeSettingsSection />
 
       <PcBridgeSettingsSection />
+
+      <PairingScanPanel incomingUri={pairingUri} />
 
       <GroupedSection
         footer="工具结果会包裹为不可信参考数据并截断。Tavily / Brave 的 API Key 只写入 iOS Keychain，不写入 SQLite、日志或导出文件。"
