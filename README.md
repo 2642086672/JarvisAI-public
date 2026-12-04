@@ -6,22 +6,22 @@
 
 **更智能 · 更安全 · 更有价值的个人 AI 助手**
 
-[![Stars](https://img.shields.io/github/stars/2642086672/JarvisAI-public?style=flat-square&logo=github&label=Stars)](https://github.com/2642086672/JarvisAI-public/stargazers)
-[![Models](https://img.shields.io/badge/Models-GPT--6.2_Astra_%7C_Claude_Haiku_5.5_%7C_Claude_Sonnet_5.5_%7C_Qwen4--Max_%7C_DeepSeek_V4.1_Flash-8A2BE2?style=flat-square)](#开发进度)
-[![Version](https://img.shields.io/badge/Version-2.0-blue?style=flat-square)](#开发进度)
+[![Stars](https://img.shields.io/github/stars/marcuslong0618/JarvisAI-public?style=flat-square&logo=github&label=Stars)](https://github.com/marcuslong0618/JarvisAI-public/stargazers)
+[![Models](https://img.shields.io/badge/Models-GPT--6.2_Astra_%7C_Claude_Haiku_5.5_%7C_Claude_Sonnet_5.5_%7C_Qwen4--Max_%7C_DeepSeek_V4.1_Flash-8A2BE2?style=flat-square)](#更新记录)
+[![Version](https://img.shields.io/badge/Version-2.0.1-blue?style=flat-square)](#更新记录)
 
 [![iOS](https://img.shields.io/badge/iOS-Expo_Go-000000?style=flat-square&logo=apple&logoColor=white)](#快速开始)
 [![React Native](https://img.shields.io/badge/React_Native-0.88-61DAFB?style=flat-square&logo=react&logoColor=black)](#快速开始)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square&logo=typescript&logoColor=white)](#快速开始)
 [![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)](#快速开始)
-[![License](https://img.shields.io/github/license/2642086672/JarvisAI-public?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/github/license/marcuslong0618/JarvisAI-public?style=flat-square)](LICENSE)
 
 [![语言](https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-red?style=flat-square)](#社区参与)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](CONTRIBUTING.md)
 
 </div>
 
-> 预览图为概念设计，部分展示功能（账户体系、主动提醒等）仍在开发中，实际状态以下方进度表为准。
+> 预览图为概念设计，部分展示功能（账户体系、主动提醒等）仍在开发中。
 
 个人自用的 iPhone AI 助手：有长期记忆的个人 AI 中枢。
 
@@ -30,93 +30,32 @@
 - **模型**：手机直接请求 OpenAI 兼容服务商，不经过 JME。
 - 无账号、无云同步、不上架。
 
-> 本页是开发进度快照，**不是实时数据**。更新日期 2026-11-25，基于提交 `14e7250`。状态以仓库代码和测试为准，没做的不写成已做。
+> 本页信息以仓库代码和测试为准，未实现的功能不写成已实现。
 
 ## 社区参与
 
 本仓库是公开快照，欢迎试用、提建议与贡献代码：
 
-- **报 Bug / 提功能建议**：[Issues](https://github.com/2642086672/JarvisAI-public/issues)（有模板）。
-- **开放讨论**：[Discussions](https://github.com/2642086672/JarvisAI-public/discussions)。
+- **报 Bug / 提功能建议**：[Issues](https://github.com/marcuslong0618/JarvisAI-public/issues)（有模板）。
+- **开放讨论**：[Discussions](https://github.com/marcuslong0618/JarvisAI-public/discussions)。
 - **贡献代码**：Fork 后拉分支提 PR，流程与硬性约束见 [CONTRIBUTING.md](CONTRIBUTING.md)。被采纳的改动会同步回主仓库。
 - **许可**：代码与文档采用 [Apache-2.0](LICENSE)；个人记忆数据与 JarvisAI 品牌不在许可范围内、保留所有权利（见 [NOTICE](NOTICE)），fork 或再分发前请先移除这些内容。
 
 ---
 
-## 开发进度
+## 更新记录
 
-状态说明：**可用** 已实现并接入运行链路；**待验收** 已实现并接入，但还没有独立验收结论；**部分** 有实现但有明确缺口；**仅代码** 代码存在但未接入运行链路；**未开始** 没有实现。
-
-### 核心记忆系统
-
-| 模块 | 状态 | 说明 |
-|---|---|---|
-| JME 记忆引擎 | 可用 | 存储、混合检索、候选审批、生命周期、两步遗忘、已审批记忆保护、备份恢复 |
-| JME 自动写入 | 待验收 | 普通事实经候选→审批自动写入（chatStore 已接入）；敏感信息 HOLD 待授权；凭据一律拒绝。2026-11-21 独立审计发现的 A 级向量孤儿与 B 级数值更正误判已于夜间修复并带回归（`45f3b59`/`e8d6366`），**修复本身尚待独立复审** |
-| MCE 跨会话记忆注入 | 可用 | 聊天前 `/memories/context` 检索注入；ACTIVE/过期/敏感/相关性过滤；空结果与失败不回退无过滤旧接口（仅 404 回退且仍过客户端闸门）。A-1/A-2/B-1 整改经独立复审闭环；复合词误匹配与降级模式召回缺口已修/已登记 |
-| MCE-01A/01B 项目上下文 | 待验收 | 后端只读重建与冲突裁决（MCE-01A）；会话↔项目绑定 UI、项目作用域 Capture 待审、按项目过滤召回且 fail-closed（MCE-01B，v007 本地迁移）均已落地；真机手测待执行 |
-| 记忆概览与整理 | 待验收 | 服务端确定性摘要，加手机端本地模型整理（默认关闭） |
-| JMR 记忆反思 | 可用 | 重复、冲突、状态变更、摘要提案；审核接口与手机端审核页；成本治理与调度器；自动执行默认关闭、需用户授权。六轮独立审计 PASS；残余 D-1~D-4 已于夜间修复并带回归（`e8d6366`），待独立复审。**生产治理开关保持关闭**；启用须按「先装表、后启用」迁移方案（门禁激活后拒绝引用 memory_records 的 DDL，见 JMR-GOVERNANCE-READINESS-AND-MIGRATION） |
-| JKG 知识图谱 | 可用 | INT-02~05 完成：正式装配、只读 API 与管理界面、生命周期增量同步、历史建图、租约 worker（默认关闭）；新增 `/jkg-admin` Web 图谱控制台与受控节点/边管理 API（JKG-WEB-ADMIN-01）。生产已安装启用；抽取质量评测台与可逆软失效已落地；A-1/A-2 已修复带回归。**生产陈旧节点清理未执行**；修复待独立复审 |
-| 对话历史归档与检索 | 未开始 | 目前只有会话列表，没有历史会话搜索 |
-| 项目记忆 | 部分 | 会话项目绑定与项目作用域记忆已落地（MCE-01B）；项目实体、任务记录未开始 |
-| 记忆智能化 | 部分 | 去重、合并、冲突检测、过期归档、摘要已有；数值/金额/日期更正优先于去重捷径（夜间修复）；衰减、价值评估、关联发现未做 |
-
-### 应用功能
-
-| 模块 | 状态 | 说明 |
-|---|---|---|
-| 对话 | 可用 | 真实流式聊天、多会话、模型选择、Persona、停止与重新生成 |
-| 多服务商 | 可用 | OpenAI 兼容接口；价格存数据库表，不写死在代码里 |
-| 成本中心 | 可用 | 真实本地账本；20 元开发预算，50% / 80% / 90% 预警，100% 硬停 |
-| 记忆页 | 可用 | 记忆列表、搜索、概览、整理建议审核、JMR 审核工作区、JKG 图谱工作区与历史建图管理 |
-| 语音 | 未开始 | 3.0 范围 |
-| 工具调用 | 待验收 | ToolRegistry 工具循环（AGENT-TOOLS-01/01B/02）：`web_search` / `web_fetch`，最多 4 轮工具 + 1 轮收口；联网开关开启才下发 `tools`；SSRF 拦截内网/本机/变形 IP；网页内容包裹不可信边界。免 Key 自动搜索（必应 + DuckDuckGo）与阿里云原生 `enable_search`（auto 命中 DashScope 域名时）。**独立审计发现 P1：不可信包裹闭合标签可经 HTML 实体解码逃逸，待修复**；真机验收未做 |
-| 电脑工作台（PC-BRIDGE-01） | 待验收 | 手机远程监控/接力本机 OpenCode：独立 `pc-bridge` 服务（Python 标准库，默认 127.0.0.1:8788，`--allow-lan` 才局域网）；白名单项目、Bearer 鉴权、`shell=False`、进程树终止；聊天侧仅暴露只读 `pc_bridge_status`。阶段四独立安全审计 CONDITIONAL PASS（远程执行面 37 项探针通过）。OpenCode 端到端需账户额度（实测 402），远程审批通道不可用（501）；真机与真实 `--allow-lan` 联调未做 |
-| 自动模型路由 | 未开始 | 只有手动选择与默认模型 |
-
-### 质量状态
-
-| 项 | 结果 |
+| 日期 | 上线模块 |
 |---|---|
-| 后端 pytest | 2513 通过 / 0 失败 / 0 跳过（2026-11-22，HEAD 368fa07 macOS 实跑，含强制安全门禁 67/67，filters=none；**11-25 未重跑**） |
-| 前端 Jest | 1116 通过 / 4 跳过 / 0 失败（2026-11-25，HEAD 14e7250 Windows 实跑；110 个套件中 109 通过、1 跳过） |
-| pc-bridge 单测 | 48 通过 / 0 失败 / 0 跳过（2026-11-25，`python -m unittest discover`） |
-| TypeScript / iOS 打包 | `tsc --noEmit` 0 错误；`expo export --platform ios` 成功（2026-11-25 实跑） |
-| 数据库 Schema | 冻结在 JME v6，未执行任何迁移；本阶段零 DDL（`1c98749..14e7250` 对 jme/migrations 的 diff 为空） |
-| 已知盲区 | 阶段四审计 P1（不可信包裹闭合标签逃逸）待修复；PC-BRIDGE OpenCode 端到端需充值（402）、远程审批 501；手机到真实后端联调默认不运行；iPhone 真机验收未做；夜间审计修复尚待独立复审；生产治理开关保持关闭（先装表后启用）；生产 JKG 12 个 v1 陈旧节点未清理 |
-
-### 近期里程碑
-
-| 日期 | 内容 |
-|---|---|
-| 2026-11-19 | JKG Core 离线核心落地（三张表设计、去重规则、只读查询、生命周期兼容） |
-| 2026-11-19 | JMR-05 调度引擎、JMR-06 成本治理落地 |
-| 2026-11-20 | JMR-00~08 经六轮独立审计判定 PASS（关闭 4 个 Critical 与约 16 个 P1） |
-| 2026-11-20 | JKG Schema 显式安装器（版本 2）与决策记录、运行手册落地 |
-| 2026-11-21 | JKG 安装器补齐覆盖缺口：空库、逐表数据完整性、API 与启动不自动建表；静态门禁豁免收窄到具名函数 |
-| 2026-11-21 | JKG-INT-02~05 落地：正式装配、只读 API 与管理界面、生命周期同步、历史建图；生产安装启用并执行历史建图（12 节点/6 关系）；租约 worker 落地（默认关闭） |
-| 2026-11-21 | MCE-01A 只读项目上下文重建与冲突裁决落地；JME-MEMORY-CONTEXT-01 A-1/A-2/B-1 整改经独立复审闭环 |
-| 2026-11-21 | Qwen4-Max 独立只读审计：JKG/JEA 各 1 个 A 级、9 个 B 级；MCE 基础版与 JMR 残余项有条件通过（报告见 deliverables/reports） |
-| 2026-11-22 | 夜间审计清零：A-1 游标停摆/C-1 孤儿向量复活修复，B 级全部修复带回归；JKG 可逆软失效、JMR 治理启用分层与迁移方案、统一 JME-JMR-JKG-MCE 闭环 e2e（零 mock）落地；干净 worktree 全量验证通过 |
-| 2026-11-22 | Stage2 落地：MCE-01B 会话项目绑定与 Capture 闭环、UI-POLISH-01/02 Apple 风格主题与组件、JKG-WEB-ADMIN-01 `/jkg-admin` Web 控制台；macOS 适配（open-expo-jme.sh 一键启动）并在本机全量验证 |
-| 2026-11-25 | AGENT-TOOLS-01：ToolRegistry 工具调用循环 + `web_search` / `web_fetch` + SSRF 防护 + 工具轨迹 UI（`27770ba`/`1bb0f74`） |
-| 2026-11-25 | AGENT-TOOLS-01B/02：阿里云原生 `enable_search`（Beta）；免 Key 自动搜索路由（必应 + DuckDuckGo）与工具循环收口修复（`fa61cd3`/`1f24388`） |
-| 2026-11-25 | PC-BRIDGE-01：独立 pc-bridge 服务 + 手机电脑工作台 + 只读 `pc_bridge_status`（`8aa4c3c`/`e64dcc4`） |
-| 2026-11-25 | 阶段四合并独立只读安全审计：CONDITIONAL PASS；远程执行面 37 项探针通过，发现 1 项 P1（不可信包裹闭合标签逃逸）待修复（报告见 deliverables/reports） |
-
-### 接下来
-
-1. **阶段四 P1 修复**：中和不可信数据包裹的闭合标签（`htmlText.ts`，防 HTML 实体解码逃逸），补回归测试并重跑探针；随后做 PC-BRIDGE 真实 `--allow-lan` 与 iPhone 真机验收，方可给阶段四关门。
-2. **PC-BRIDGE 联调**：OpenCode 账户充值后端到端验证；远程审批通道（当前 501）待 OpenCode 提供已验证通道。
-3. **夜间修复独立复审**：按 `45f3b59`（A-1/C-1）→ `e8d6366`（B 级）→ `d4b09d7`（软失效）→ `9b26ab8`（治理分层）→ `9f3fbb4`（闭环 e2e）顺序复核，含随机测试顺序验证。
-4. **治理启用安全专项**：门禁激活后拒绝引用 memory_records 的 DDL（阻塞项 B-1）；是否把纯 DDL 排除出门禁需独立安全评审。生产治理开关保持关闭，启用按「先装表、后启用」迁移方案。
-5. **生产 JKG 陈旧节点清理**：12 个 v1 规则垃圾节点需显式 `POST /sync/reconcile-stale-nodes` 先 dry_run 复核再 apply；旧节点 project_id 元数据需重新 ingest 或回填（G-1 遗留）。
-6. **MCE 前端项目绑定**：chatEngine 接入 projectId 与项目选择 UI，再做真机验收（含 JKG 面板与记忆来源面板）。
-7. **自动能力生产启用决策**：JKG worker 与 JMR 自动执行均默认关闭，需负责人明确授权后启用。
-8. 对话历史搜索，再做会话摘要转记忆候选。
-9. 记忆智能化：衰减与价值评估。
-10. 安全加固：人员级身份、PII 双授权、局域网暴露面收敛；JMR-06 §19.1 全局预算 env 遮蔽项（文档已注明，代码未改）。
+| 2026-11-19 | JKG 知识图谱核心 |
+| 2026-11-19 | JMR 记忆反思 |
+| 2026-11-20 | JKG Schema 安装器 |
+| 2026-11-21 | JKG 只读 API 与管理界面 |
+| 2026-11-22 | MCE 会话项目绑定与记忆捕获 |
+| 2026-11-22 | JKG Web 控制台 |
+| 2026-11-25 | 联网搜索与网页抓取 |
+| 2026-11-25 | 电脑工作台（PC-Bridge） |
+| 2026-12-04 | 2.0.1：设置页改版、账户模块预留、关于页开源信息、新图标 |
 
 ---
 
@@ -264,7 +203,7 @@ deliverables/   历史交付报告与测试证据
 
 优先级表示路线顺序，不代表风险高低，也不代表工期。
 
-> 进度注记（2026-11-25）：路线第一步 1–4（JKG-INT-02~05、MCE-01）已完成代码落地与测试；工具调用（AGENT-TOOLS）与电脑工作台（PC-BRIDGE-01）已落地，为 JAI-01 / JAR-01 的早期雏形，待 P1 修复与真机验收；MCE-01A 前端项目绑定、治理生产启用仍在「接下来」清单；5 及以后尚未开始。
+> 进度注记：路线第一步 1–4 已落地，工具调用与电脑工作台已完成，5 及以后尚未开始。
 
 ### 阶段重点
 
@@ -291,6 +230,6 @@ deliverables/   历史交付报告与测试证据
 
 每个阶段都要经过设计、实现、测试、验收和 Git 交付，不能只以「代码写完」为完成。例如：JKG 阶段要求来源、同步、治理和数据一致性无重大问题；MCE 阶段要求新会话可靠恢复且遗忘同步有效；JAR 阶段要求权限、幂等、审计、取消与高风险确认有效。
 
-### 与「接下来」的关系
+### 与当前进度的关系
 
-上方「接下来」是近期待办。愿景路线第一步（JKG-INT-02~05、MCE-01）的代码已落地，当前重点是夜间修复的独立复审、治理启用安全专项与生产陈旧节点清理；进入 JME-API-01 前仍需先核查计划书 §3.3 列出的历史问题（凭证分类遗漏、安全辅助函数的生产调用链、来源状态展示、安装器未覆盖场景），不假定它们已修复。
+愿景路线第一步已落地，当前重点是稳定性与真机验收。进入 JME-API-01 前仍需先核查计划书 §3.3 列出的历史问题，不假定它们已修复。

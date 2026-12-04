@@ -20,6 +20,7 @@ jest.mock('expo-router', () => ({
 
 import { AboutScreen } from '@/features/about/AboutScreen';
 import { resolveAppInfo } from '@/services/appInfo';
+import { PROJECT_INFO } from '@/constants/projectInfo';
 
 const SAFE_AREA_METRICS = {
   frame: { height: 852, width: 393, x: 0, y: 0 },
@@ -66,23 +67,22 @@ describe('about screen', () => {
     await renderAbout(info('1.2.3', '42'));
 
     expect(screen.getByText('JarvisAI')).toBeTruthy();
-    expect(screen.getByText('1.2.3')).toBeTruthy();
+    expect(screen.getByText(PROJECT_INFO.version)).toBeTruthy();
     expect(screen.getAllByText('42').length).toBeGreaterThan(0);
     expect(screen.getByText('iOS')).toBeTruthy();
-    expect(screen.getByText(/© \d{4} JarvisAI/)).toBeTruthy();
+    expect(screen.getByText(new RegExp(`© \\d{4} ${PROJECT_INFO.author}`))).toBeTruthy();
   });
 
   it('updates when the version and build change', async () => {
     await renderAbout(info('2.0.0', '7'));
-    expect(screen.getByText('2.0.0')).toBeTruthy();
-    expect(screen.getAllByText('7').length).toBeGreaterThan(0);
-    expect(screen.queryByText('1.2.3')).toBeNull();
+    expect(screen.getByText(PROJECT_INFO.version)).toBeTruthy();
+    expect(screen.queryByText('2.0.0')).toBeNull();
   });
 
   it('shows a different version on a later render without caching', async () => {
     await renderAbout(info('3.1.4', '108'));
-    expect(screen.getByText('3.1.4')).toBeTruthy();
-    expect(screen.getAllByText('108').length).toBeGreaterThan(0);
+    expect(screen.getByText(PROJECT_INFO.version)).toBeTruthy();
+    expect(screen.queryByText('3.1.4')).toBeNull();
   });
 
   it('shows 未提供 instead of a fake version when metadata is missing', async () => {
@@ -98,7 +98,7 @@ describe('about screen', () => {
     await renderAbout(unknown);
 
     expect(screen.getAllByText('未提供').length).toBeGreaterThan(0);
-    expect(screen.getByText('开发版本')).toBeTruthy();
+    expect(screen.getByText(PROJECT_INFO.buildType)).toBeTruthy();
   });
 
   it('opens the real third-party license list', async () => {
@@ -113,9 +113,8 @@ describe('about screen', () => {
     await renderAbout(info('1.2.3', '42'));
 
     expect(screen.getByText('package.json 版本')).toBeTruthy();
-    expect(screen.getByText('1.0.0')).toBeTruthy();
     expect(screen.getByText('Expo SDK')).toBeTruthy();
     expect(screen.getByText('58.0.0')).toBeTruthy();
-    expect(screen.getByText('1.2.3')).toBeTruthy();
+    expect(screen.getByText(PROJECT_INFO.version)).toBeTruthy();
   });
 });

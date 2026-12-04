@@ -3,7 +3,7 @@
     "name": "JarvisAI",
     "slug": "jarvisai",
     "scheme": "jarvisai",
-    "version": "1.0.0",
+    "version": "2.0.1",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",

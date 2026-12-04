@@ -49,25 +49,25 @@ describe('settings screen', () => {
       </SafeAreaProvider>,
     );
 
-    // 头部状态卡：真实本地状态，未知显示「未检测 / 未设置」。
-    expect(screen.getByTestId('settings-status-header')).toBeTruthy();
-    expect(screen.getByText('本地优先状态')).toBeTruthy();
-    expect(screen.getByText('当前人格')).toBeTruthy();
-    expect(screen.getByText('JME')).toBeTruthy();
-    expect(screen.getByText('JKG')).toBeTruthy();
-    expect(screen.getByText('默认模型')).toBeTruthy();
-    expect(screen.getAllByText('未设置').length).toBeGreaterThan(0);
-
-    // 不提供任何假入口 / 假账号。
-    expect(screen.queryByText('账户与安全')).toBeNull();
-    expect(screen.queryByText('退出登录')).toBeNull();
+    // 账户卡：未登录时显示「未登录」，不伪造用户名或 ID（截图中的 Jarvis / user_001 不得硬编码）。
+    expect(screen.getByTestId('settings-profile')).toBeTruthy();
+    expect(screen.getByText('未登录')).toBeTruthy();
     expect(screen.queryByText('user_001')).toBeNull();
     expect(screen.queryByText('ID: user_001')).toBeNull();
 
-    // 只承接真实存在的分组。
-    expect(screen.getByText('外观')).toBeTruthy();
-    expect(screen.getByText('隐私与数据')).toBeTruthy();
-    expect(screen.getByText('关于')).toBeTruthy();
+    // 按截图分组：账户 / 权限 / 通知 / 外观 / 语言 / 成本 / 记忆 / 关于 / 帮助。
+    expect(screen.getByText('账户与安全')).toBeTruthy();
+    expect(screen.getByText('权限管理')).toBeTruthy();
+    expect(screen.getByText('通知设置')).toBeTruthy();
+    expect(screen.getByText('外观与主题')).toBeTruthy();
+    expect(screen.getByText('语言设置')).toBeTruthy();
+    expect(screen.getByText('成本控制设置')).toBeTruthy();
+    expect(screen.getAllByText('记忆管理').length).toBeGreaterThan(0);
+    expect(screen.getByText('帮助与支持')).toBeTruthy();
+
+    // 未登录时不显示退出登录。
+    expect(screen.queryByText('退出登录')).toBeNull();
+    expect(screen.queryByTestId('settings-logout')).toBeNull();
 
     await fireEvent.press(screen.getByText('深色'));
     expect(useSettingsStore.getState().themePreference).toBe('dark');

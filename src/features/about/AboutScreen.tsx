@@ -10,6 +10,8 @@ import {
 import { spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import { THIRD_PARTY_LICENSES } from '@/constants/thirdPartyLicenses';
+import { PROJECT_INFO } from '@/constants/projectInfo';
+import { Linking } from 'react-native';
 import {
   displayValue,
   getAppInfo,
@@ -58,7 +60,7 @@ export function AboutScreen({ info }: { info?: AppInfo }) {
       </Card>
 
       <GroupedSection title="应用信息">
-        <Row title="应用版本" value={displayValue(appInfo.version)} />
+        <Row title="应用版本" value={PROJECT_INFO.version} />
         <Row title="Build 编号" value={displayValue(appInfo.buildNumber)} />
         <Row
           subtitle={`系统版本 ${displayValue(appInfo.platformVersion)}`}
@@ -66,9 +68,27 @@ export function AboutScreen({ info }: { info?: AppInfo }) {
           value={displayValue(appInfo.platformLabel)}
         />
         <Row title="运行方式" value={appInfo.runtimeLabel} />
+        <Row title="构建类型" value={PROJECT_INFO.buildType} />
+        <Row title="作者" value={PROJECT_INFO.author} />
         <Row
-          title="构建类型"
-          value={appInfo.isDev ? '开发版本' : '发布版本'}
+          onPress={() => void Linking.openURL(PROJECT_INFO.repositoryUrl)}
+          subtitle={PROJECT_INFO.repositoryUrl}
+          title="开源地址"
+          value="GitHub"
+        />
+        <Row title="许可证" value={PROJECT_INFO.license} />
+      </GroupedSection>
+
+      <GroupedSection
+        footer={`个人与开源使用免费。商业授权、定制与技术支持请邮件联系 ${PROJECT_INFO.commercialContact}。`}
+        title="商业版"
+      >
+        <Row
+          onPress={() =>
+            void Linking.openURL(`mailto:${PROJECT_INFO.commercialContact}`)
+          }
+          title="商业版咨询"
+          value={PROJECT_INFO.commercialContact}
         />
       </GroupedSection>
 
@@ -121,7 +141,7 @@ export function AboutScreen({ info }: { info?: AppInfo }) {
       </GroupedSection>
 
       <Text style={[styles.copyright, { color: theme.colors.textTertiary }]}>
-        © {year} JarvisAI · 个人项目
+        © {year} {PROJECT_INFO.author} · {PROJECT_INFO.license}
       </Text>
       <Text style={[styles.copyright, { color: theme.colors.textTertiary }]}>
         本应用为个人自用工具，不提供账号、云同步或多人协作服务。

@@ -71,3 +71,6 @@ Thumbs.db
 
 # WorkBuddy local agent state (memory, backups, session data)
 /.workbuddy/
+
+# Local asset backups
+assets/_backup_logo_*/
