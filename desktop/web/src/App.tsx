@@ -191,7 +191,7 @@ export default function App() {
             <div className="brand-mark">J</div>
             <div className="brand-text">
               <strong>Jarvis Desktop</strong>
-              <span>V1 · {PLATFORM_LABEL[health?.platform ?? ""] ?? "桌面端"}</span>
+              <span>v2.1.0 · {PLATFORM_LABEL[health?.platform ?? ""] ?? "桌面端"}</span>
             </div>
           </div>
           {PAGES.map((item) => (

@@ -8,6 +8,21 @@
 >
 > 本文自称“唯一主状态台账”的前提已不成立：2026-11-17 之后的阶段状态不再在此维护。
 
+---
+
+## v2.1.0 里程碑同步（2026-12-05）
+
+- **统一单仓与版本对齐**：手机端（`package.json`、`app.json`、`src/constants/projectInfo.ts`）与桌面端（`desktop/daemon`、`desktop/web`、`desktop/src-tauri`）统一升级至 `v2.1.0`。
+- **核心交付项**：
+  1. 手机端 + 桌面端统一单仓架构（`desktop/daemon` + `desktop/web` + `desktop/src-tauri`）。
+  2. 双模 JME 与双向增量同步（手机本地 SQLite 与桌面内置 JME 统一视图及同步）。
+  3. 桌面内置 JME + CC Switch 成本管控 + 电脑端模型统一管理与同步。
+  4. Expo Go 单开关局域网发现配对（`desktopLinkStore` + 扫码/局域网自动发现）。
+  5. 首页「远程项目」原生 Agent 历史对话与续聊（Claude Code / Codex / OpenCode 会话读取与续聊）。
+- **诚实口径与待完成项**：
+  - `desktop/src-tauri` 源码、守护进程监管逻辑与配置已合并就绪，当前环境待安装 Rust 工具链完成原生包编译与端到端真机打包验证。
+  - 真机多场景交互细节仍在持续打磨中。
+
 > 本文件是 JarvisAI 项目**唯一**主状态台账。创建依据：本次任务要求更新
 > `JARVISAI_MASTER_STATUS.md`；经检查项目根目录与 `deliverables/reports/`
 > 均不存在同名或等效状态台账文件（`README.md` 的「当前状态」是产品介绍
