@@ -13,7 +13,12 @@ which differs per OS):
    the routing table which local address would be used for the default route;
 2. ``getaddrinfo(hostname)`` — catches the multi-homed case where the host name
    resolves to every NIC;
-3. ``JARVIS_DESKTOP_PAIRING_HOSTS`` — an explicit comma-separated override, which
+3. on Windows, the local adapter table (see ``_windows_adapter_addresses``) — the
+   first two are unreliable there: a Clash/TUN adapter claims both the default
+   route *and* the host name, so a machine with a perfectly good Wi-Fi NIC at
+   ``192.168.1.42`` reports only ``198.18.0.1`` and then gets filtered out as a
+   benchmark address, leaving the operator with an empty picker;
+4. ``JARVIS_DESKTOP_PAIRING_HOSTS`` — an explicit comma-separated override, which
    is also how the tests pin a deterministic answer.
 """
 from __future__ import annotations
@@ -21,6 +26,8 @@ from __future__ import annotations
 import ipaddress
 import os
 import socket
+import subprocess
+import sys
 from typing import Any, Dict, Iterable, List, Optional
 
 OVERRIDE_ENV = "JARVIS_DESKTOP_PAIRING_HOSTS"
@@ -94,12 +101,97 @@ def _override_addresses() -> List[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
+#: Skip adapters that are never reachable from a phone. Matched case-insensitively
+#: against the adapter name; ``classify()`` still makes the final call on the address.
+#:
+#: Deliberately absent: ``tailscale`` (its 100.64.0.0/10 address *is* the supported
+#: remote-pairing route, and the default-route probe would miss it whenever Wi-Fi is
+#: the default) and ``meta`` (Clash Verge names its TUN adapter that, but its address
+#: is 198.18.x, which ``classify()`` already rejects on range alone).
+_WINDOWS_VIRTUAL_MARKERS = (
+    "npcap",
+    "loopback",
+    "hyper-v",
+    "vethernet",
+    "default switch",
+    "wsl",
+    "vmware",
+    "virtualbox",
+    "tap-windows",
+    "cfw-tap",
+)
+
+
+def _windows_adapter_addresses() -> List[str]:
+    """Every IPv4 bound to an up, non-virtual Windows adapter.
+
+    This only expands the *candidate pool*; ``classify()`` still decides what is
+    usable, so the range guards stay in one place. The reason it exists: the UDP
+    probe and ``getaddrinfo`` both follow the default route, and a Clash/TUN adapter
+    owns it. On a real machine with a healthy Wi-Fi NIC at ``192.168.1.42``, those two
+    sources produced ``198.18.0.1`` and nothing else — which ``classify()`` then
+    correctly rejected as RFC 2544, leaving the operator an empty address picker.
+
+    Uses ``ipconfig`` rather than ``Get-NetIPAddress``: one process, no execution
+    policy involvement, and no locale-sensitive matching. Never raises — a missing or
+    unparsable table just returns ``[]`` and the caller keeps the first two sources.
+    """
+    if sys.platform != "win32":
+        return []
+    try:
+        completed = subprocess.run(
+            ["ipconfig"],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            # ipconfig writes the OEM code page; never raise on an odd locale.
+            encoding="oem",
+            errors="replace",
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+    out: List[str] = []
+    adapter = ""
+    for line in (completed.stdout or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        # Adapter headers look like "Ethernet adapter cfw-tap:" or
+        # "Wireless LAN adapter WLAN:". They are NOT the only colon-terminated
+        # lines: field lines with an empty value also end in ':'
+        # ("Connection-specific DNS Suffix  . :", "Default Gateway . . . :"), so a
+        # bare endswith(':') test would keep resetting the current adapter and every
+        # following address would look unaffiliated. Field labels are dot-leaded
+        # (" . " runs), headers are not — that is the discriminator.
+        if stripped.endswith(":") and " . " not in stripped:
+            adapter = stripped[:-1].lower()
+            continue
+        if any(marker in adapter for marker in _WINDOWS_VIRTUAL_MARKERS):
+            continue
+        if " : " not in stripped:
+            continue
+        label, _, value = stripped.partition(" : ")
+        # Labels are localized ("IPv4 Address" / "IPv4 地址"), so match on the token.
+        if "ipv4" not in label.lower():
+            continue
+        value = value.strip()
+        if value and value not in out:
+            out.append(value)
+    return out
+
+
 def _raw_addresses() -> List[str]:
     overridden = _override_addresses()
     if overridden:
         return overridden
     seen: List[str] = []
-    for candidate in [_udp_probe(), *_hostname_addresses()]:
+    for candidate in [
+        _udp_probe(),
+        *_hostname_addresses(),
+        *_windows_adapter_addresses(),
+    ]:
         if candidate and candidate not in seen:
             seen.append(candidate)
     return seen

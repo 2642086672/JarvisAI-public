@@ -10,9 +10,9 @@ endpoint, and it never prints the bearer token.
     python tray-status.py --json       machine-readable dump
     python tray-status.py --open       open the console in the default browser
 
-The macOS menu-bar item lives in ``desktop/mac/tray_status.py`` (it needs
-``rumps``); this file is deliberately tray-library-free so it works on a stock
-Windows Python.
+The macOS menu-bar item lives in ``mac/tray_status.py`` next to this repo (it
+needs ``rumps``); this file is deliberately tray-library-free so it works on a
+stock Windows Python.
 """
 from __future__ import annotations
 
@@ -29,6 +29,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 IS_WINDOWS = os.name == "nt"
+#: Where this script lives, relative to the layout root. In the monorepo that is
+#: ``desktop``; in the standalone repo it is the repo root. Used only for the hint
+#: printed when the daemon is down, so the message names a path the user can type.
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_LAYOUT_ROOT = _SCRIPT_DIR.parent
+SCRIPT_LABEL = os.path.join(_LAYOUT_ROOT.name, _SCRIPT_DIR.name, "start-win.ps1") if _LAYOUT_ROOT.name else "win\\start-win.ps1"
 HOME = Path(os.environ.get("JARVIS_DESKTOP_HOME", os.path.expanduser("~/.jarvis-desktop")))
 PID_FILE = HOME / "daemon.pid"
 TOKEN_FILE = HOME / "token"
@@ -183,7 +189,7 @@ def render(status: Dict[str, Any]) -> str:
         pid = f"  pid={status['pid']}" if status["pid"] else ""
         lines.append(f"● 守护进程运行中{pid}  port={status['port']}  host={status['listen_host']}")
     else:
-        lines.append("○ 守护进程未运行（.\\desktop\\win\\start-win.ps1 启动）")
+        lines.append(f"○ 守护进程未运行（{SCRIPT_LABEL} 启动）")
     platform = status.get("platform")
     if platform:
         lines.append(f"  平台    {platform}")

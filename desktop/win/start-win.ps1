@@ -3,8 +3,8 @@
     Jarvis Desktop V1 — one-command start for Windows.
 
 .DESCRIPTION
-    Checks Python/Node, creates or reuses desktop\daemon\.venv, builds
-    desktop\web\dist on demand, then starts the daemon in the background bound to
+    Checks Python/Node, creates or reuses <layout>\daemon\.venv, builds
+    <layout>\web\dist on demand, then starts the daemon in the background bound to
     0.0.0.0 so a phone on the same Wi-Fi can pair over QR. Prints the LAN URL,
     the bearer token and the firewall hint, and opens the console.
 
@@ -31,7 +31,11 @@
     Python launcher to use. Default: auto-detect py -3, then python.
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\desktop\win\start-win.ps1
+    powershell -ExecutionPolicy Bypass -File .\win\start-win.ps1
+
+    The path above is relative to the layout root: the repo root in the standalone
+    checkout, and `desktop\` in the monorepo. The script itself resolves everything
+    from $PSScriptRoot, so either invocation works.
 
 .EXAMPLE
     .\start-win.ps1 -Port 17890 -Rebuild -Foreground
@@ -86,7 +90,10 @@ function Resolve-Python {
 }
 
 $Py = Resolve-Python -Explicit $Python
-$PyVersion = & $Py.File @($Py.Args + @('-c', 'import sys; print("%d.%d.%d" % sys.version_info[:3])')) 2>&1
+# Windows PowerShell 5.1 strips inner double quotes when it builds a native command
+# line, so any `-c` snippet containing them arrives mangled ("print(%d.%d.%d ...)" ->
+# `print(%d.%d.%d ...)`, SyntaxError). This form is quote-free and yields `3.13.17`.
+$PyVersion = & $Py.File @($Py.Args + @('-c', 'import sys;print(sys.version.split()[0])')) 2>&1
 if ($LASTEXITCODE -ne 0) { Die "Python 无法运行: $PyVersion" }
 $Parts = ($PyVersion -split '\.') | ForEach-Object { [int]$_ }
 if ($Parts[0] -lt 3 -or ($Parts[0] -eq 3 -and $Parts[1] -lt 9)) {
@@ -110,9 +117,15 @@ if (Test-Path $PidFile) {
     Remove-Item $PidFile -Force -ErrorAction SilentlyContinue
 }
 
+# No relative-prefix juggling here: the layout differs between the monorepo
+# (`<repo>/desktop/daemon`) and the standalone repo (`<repo>/daemon`), and
+# `[IO.Path]::GetRelativePath` is .NET Core only (Windows PowerShell 5.1 runs on .NET
+# Framework and throws MethodNotFound). Absolute paths are always correct and can be
+# copy-pasted straight into a terminal.
+
 # ------------------------------------------------------------------- venv setup
 if (-not (Test-Path $VenvPy)) {
-    Say "创建 Python 虚拟环境 desktop\daemon\.venv …"
+    Say "创建 Python 虚拟环境 $VenvDir …"
     & $Py.File @($Py.Args + @('-m', 'venv', $VenvDir))
     if ($LASTEXITCODE -ne 0) { Die '虚拟环境创建失败（检查磁盘空间与杀毒软件拦截）' }
 }
@@ -123,7 +136,7 @@ if ($LASTEXITCODE -ne 0) {
     Say "安装守护进程依赖（首次约 20-60 秒）…"
     & $VenvPy -m pip install --upgrade pip --quiet --disable-pip-version-check
     & $VenvPy -m pip install -r (Join-Path $DaemonDir 'requirements.txt') --quiet --disable-pip-version-check
-    if ($LASTEXITCODE -ne 0) { Die '依赖安装失败。可手动重试：desktop\daemon\.venv\Scripts\python.exe -m pip install -r desktop\daemon\requirements.txt' }
+    if ($LASTEXITCODE -ne 0) { Die "依赖安装失败。可手动重试：$VenvPy -m pip install -r (Join-Path $DaemonDir 'requirements.txt')" }
 }
 
 & $VenvPy -c 'import cryptography' 2>$null
@@ -137,7 +150,7 @@ $NeedBuild = $Rebuild -or (-not (Test-Path $DistIndex))
 if ($NeedBuild) {
     $Npm = Get-Command 'npm' -ErrorAction SilentlyContinue
     if (-not $Npm) {
-        Warn '未安装 Node.js/npm，跳过前端构建。API 仍可用，但控制台需要先构建 desktop\web\dist。'
+        Warn "未安装 Node.js/npm，跳过前端构建。API 仍可用，但控制台需要先构建 $(Join-Path $WebDir 'dist')。"
     } else {
         Say '构建控制台前端（首次约 20-60 秒）…'
         Push-Location $WebDir
@@ -151,10 +164,10 @@ if ($NeedBuild) {
         } finally {
             Pop-Location
         }
-        Say '前端构建完成：desktop\web\dist'
+        Say "前端构建完成：$(Join-Path $WebDir 'dist')"
     }
 } else {
-    Say '复用已构建的前端产物 desktop\web\dist'
+    Say "复用已构建的前端产物 $(Join-Path $WebDir 'dist')"
 }
 
 # ---------------------------------------------------------------- environment
@@ -234,23 +247,39 @@ $LocalUrl = "http://127.0.0.1:$Port"
 
 Say "守护进程已就绪：$LocalUrl"
 
-# ------------------------------------------------------------ LAN address print
+# ------------------------------------------------------------------- LAN address print
+# The daemon already owns this decision in `daemon/app/services/netinfo.py`, and it does
+# it better than a local reimplementation: RFC 2544 (198.18.0.0/15, which Clash/TUN hands
+# out as a default-route address), APIPA, multicast and reserved ranges are all filtered,
+# and Tailscale is matched by its real 100.64.0.0/10 prefix instead of "starts with 100.",
+# which would also catch 100.0.x hosts. Ask the daemon instead of guessing twice.
 if ($BindHost -ne '127.0.0.1' -and $BindHost -ne 'localhost' -and $BindHost -ne '::1') {
-    $Addresses = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-        Where-Object { $_.IPAddress -ne '127.0.0.1' -and $_.PrefixOrigin -ne 'WellKnown' } |
-        Select-Object -ExpandProperty IPAddress
-    if ($Addresses) {
-        Say '手机扫码可用地址（同一 Wi-Fi 选择 192.168.x / 10.x）：'
-        foreach ($addr in $Addresses) {
-            $kind = '局域网'
-            if ($addr -like '100.*') { $kind = 'Tailscale' }
-            Write-Host "    http://${addr}:$Port    ($kind)" -ForegroundColor Green
+    $Candidates = @()
+    $Hint = ''
+    try {
+        $Headers = @{ Authorization = "Bearer $Token" }
+        $Net = Invoke-RestMethod -Uri "$LocalUrl/api/v1/pairing/network-candidates" -Headers $Headers -TimeoutSec 10
+        $Candidates = @($Net.candidates)
+        $Hint = [string]$Net.hint
+    } catch {
+        # Never block startup on the pretty-print step: the daemon is already healthy.
+        Warn "无法读取网络地址候选：$($_.Exception.Message)"
+    }
+
+    if ($Candidates.Count -gt 0) {
+        Say '手机扫码可用地址（同一 Wi-Fi 优先选「局域网」）：'
+        foreach ($item in $Candidates) {
+            $mark = if ($item.recommended) { '  ← 推荐' } else { '' }
+            Write-Host "    $($item.base_url)    ($($item.label))$mark" -ForegroundColor Green
         }
     } else {
-        Warn '未探测到局域网 IPv4 地址；请确认已连接 Wi-Fi/网线，或使用 Tailscale。'
+        # Do not fail silently: if every adapter was filtered out, the user needs to know
+        # why there is no address to scan, and what to do about it.
+        if ($Hint) { Warn $Hint } else { Warn '未探测到手机可达的 IPv4 地址。若本机只有虚拟网卡（Clash/TUN、WSL、Hyper-V），请手动填写真实局域网 IP，或先用 Tailscale 组网。' }
     }
+    if ($Hint -and $Candidates.Count -gt 0) { Write-Host "    $Hint" -ForegroundColor DarkGray }
     Write-Host ''
-    Warn "首次使用请在「以管理员身份运行的 PowerShell」执行下面一行，放行防火墙（仅当前端口）："
+    Warn '首次使用请在「以管理员身份运行的 PowerShell」执行下面一行，放行防火墙（仅当前端口）：'
     Write-Host "    New-NetFirewallRule -DisplayName 'Jarvis Desktop $Port' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow" -ForegroundColor White
 }
 

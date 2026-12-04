@@ -11,17 +11,19 @@
     the venv's python.exe, so a recycled PID cannot be killed by accident.
 
 .PARAMETER Port
-    Only used to print the console URL.
+    Port used in the closing message. Defaults to `listen_port` from the daemon's
+    config.json (the value start-win.ps1 last persisted), then $env:JARVIS_DESKTOP_PORT,
+    then 7890. Pass an explicit value only when overriding that record.
 
 .PARAMETER Force
     Skip the graceful phase (taskkill /T /F immediately).
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\desktop\win\stop-win.ps1
+    powershell -ExecutionPolicy Bypass -File .\win\stop-win.ps1
 #>
 [CmdletBinding()]
 param(
-    [int]$Port = $(if ($env:JARVIS_DESKTOP_PORT) { [int]$env:JARVIS_DESKTOP_PORT } else { 7890 }),
+    [int]$Port = 0,
     [switch]$Force
 )
 
@@ -32,6 +34,22 @@ function Warn([string]$Message) { Write-Host "[jarvis] $Message" -ForegroundColo
 
 $JarvisHome = if ($env:JARVIS_DESKTOP_HOME) { $env:JARVIS_DESKTOP_HOME } else { Join-Path $env:USERPROFILE '.jarvis-desktop' }
 $PidFile = Join-Path $JarvisHome 'daemon.pid'
+$ConfigFile = Join-Path $JarvisHome 'config.json'
+
+# The port is only used for the closing message, but printing the wrong one is
+# confusing when the user started on a non-default port: it looks like the release
+# failed. config.json records what start-win.ps1 actually bound.
+if ($Port -le 0) {
+    $Port = if ($env:JARVIS_DESKTOP_PORT) { [int]$env:JARVIS_DESKTOP_PORT } else { 7890 }
+    if (Test-Path $ConfigFile) {
+        try {
+            $Persisted = (Get-Content $ConfigFile -Raw -ErrorAction Stop | ConvertFrom-Json).listen_port
+            if ($Persisted) { $Port = [int]$Persisted }
+        } catch {
+            # Corrupt config: keep the env/default guess rather than failing the stop.
+        }
+    }
+}
 
 if (-not (Test-Path $PidFile)) {
     Warn "没有找到 $PidFile，守护进程可能未在运行。"

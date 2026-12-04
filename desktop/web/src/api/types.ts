@@ -1,6 +1,6 @@
 /**
  * Typed mirror of the daemon's frozen contract (`/api/v1/*`).
- * Keep this file in sync with `desktop/daemon/app/api/*` — it is the single
+ * Keep this file in sync with the daemon's API modules (`daemon/app/api/*`) — it is the single
  * source of truth the pages compile against.
  */
 
@@ -342,7 +342,7 @@ export interface RunList {
 }
 
 // ---------------------------------------------------------------- QR pairing
-// Shapes match ``desktop/daemon/app/api/pairing.py`` exactly. Nothing here ever
+// Shapes match ``daemon/app/api/pairing.py`` exactly. Nothing here ever
 // carries a long-lived token except ``PairingBundle.services[*].token``, which only
 // the phone receives — the console types below deliberately have no token field.
 

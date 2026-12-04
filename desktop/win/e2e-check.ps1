@@ -20,15 +20,17 @@ param(
     [string]$RepoRoot = ''
 )
 $ErrorActionPreference = 'Stop'
-# Derive the repo root from this script's own location (<repo>\desktop\win\e2e-check.ps1)
-# so the file carries no absolute path from whoever ran it last.
-$Repo = if ($RepoRoot) { (Resolve-Path $RepoRoot).Path } else { Split-Path (Split-Path $PSScriptRoot -Parent) -Parent }
-if (-not (Test-Path (Join-Path $Repo 'desktop\daemon'))) {
-    throw "not a JarvisAI checkout: $Repo (pass -RepoRoot <path>)"
+# Derive the layout root from this script's own location (<layout>\win\e2e-check.ps1)
+# so the file carries no absolute path from whoever ran it last. `<layout>` is meant to
+# be a directory holding `daemon/`, `web/` and `win/`: in the monorepo that is
+# `<repo>/desktop`, in the standalone jarvis-desktop repo it is the repo root.
+$Layout = if ($RepoRoot) { (Resolve-Path $RepoRoot).Path } else { Split-Path $PSScriptRoot -Parent }
+if (-not (Test-Path (Join-Path $Layout 'daemon'))) {
+    throw "no daemon/ under $Layout (pass -RepoRoot <dir containing daemon/, web/, win/>)"
 }
 $E2EHome = Join-Path $env:TEMP 'jarvis_win_e2e'
 $Port = 17890
-$Py = Join-Path $Repo 'desktop\daemon\.venv\Scripts\python.exe'
+$Py = Join-Path $Layout 'daemon\.venv\Scripts\python.exe'
 
 if (Test-Path $E2EHome) { Remove-Item $E2EHome -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $E2EHome | Out-Null
@@ -60,7 +62,7 @@ Remove-Item Env:\JARVIS_DESKTOP_ALLOW_LAN -ErrorAction SilentlyContinue
 
 $Out = Join-Path $E2EHome 'out.log'
 $Err = Join-Path $E2EHome 'err.log'
-$Proc = Start-Process -FilePath $Py -ArgumentList @('-m', 'app') -WorkingDirectory (Join-Path $Repo 'desktop\daemon') -WindowStyle Hidden -RedirectStandardOutput $Out -RedirectStandardError $Err -PassThru
+$Proc = Start-Process -FilePath $Py -ArgumentList @('-m', 'app') -WorkingDirectory (Join-Path $Layout 'daemon') -WindowStyle Hidden -RedirectStandardOutput $Out -RedirectStandardError $Err -PassThru
 Write-Host "daemon pid=$($Proc.Id)"
 
 $Base = "http://127.0.0.1:$Port"
