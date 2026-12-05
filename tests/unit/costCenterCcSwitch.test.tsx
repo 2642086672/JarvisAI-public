@@ -67,7 +67,7 @@ const mockCcState = {
   days: 30,
   hydrateSettings: jest.fn(async () => undefined),
   saveSettings: jest.fn(async (_patch: Partial<CcSwitchSyncSettings>) => null as string | null),
-  sync: jest.fn(async (_days?: number) => undefined),
+  sync: jest.fn(async (_days?: number, _range?: unknown) => undefined),
   reset: jest.fn(),
 };
 
@@ -318,7 +318,7 @@ describe('cost center · CC Switch 三态视图与设置', () => {
     await waitForOverview();
 
     expect(screen.getByTestId('cc-switch-status-card')).toBeTruthy();
-    expect(screen.getByText('最近 30 天电脑端用量已就绪。')).toBeTruthy();
+    expect(screen.getByText('最近 30 天电脑端用量已就绪（Token 670,000）。')).toBeTruthy();
     expect(screen.getByText(/最近同步：21:05/)).toBeTruthy();
 
     // 今日 USD 原值 + 按 7.2 折算的 CNY
@@ -468,7 +468,7 @@ describe('cost center · CC Switch 三态视图与设置', () => {
     await waitForOverview();
 
     await waitFor(() => {
-      expect(mockCcState.sync).toHaveBeenCalledWith(30);
+      expect(mockCcState.sync).toHaveBeenCalledWith(30, undefined);
     });
     expect(mockCcState.hydrateSettings).toHaveBeenCalledTimes(1);
 

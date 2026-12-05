@@ -357,9 +357,10 @@ export const useProviderStore = create<ProviderState>((set, get) => {
         await repository.deleteProvider(id);
         const keyStore = await getSecureKeyStore();
         await keyStore.deleteApiKey(id);
-        void import('@/services/providers/modelSyncService').then((m) =>
-          m.recordDeletedProviderTombstone(id),
-        );
+        const { recordDeletedProviderTombstone } =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require('@/services/providers/modelSyncService') as typeof import('@/services/providers/modelSyncService');
+        void recordDeletedProviderTombstone(id);
         set((state) => {
           const keyStatus = { ...state.keyStatus };
           delete keyStatus[id];

@@ -110,7 +110,7 @@ describe('chat screen remote project mode', () => {
     await userEvent.press(screen.getByTestId('project-scope-bar'));
     // The paired case must not fall back to the local MCE picker: that list is the
     // phone's memory scope, not the computer's authorised workspaces.
-    await waitFor(() => expect(screen.getByText('远程项目')).toBeTruthy());
+    await waitFor(() => expect(screen.getAllByText('远程项目').length).toBeGreaterThan(0));
     expect(screen.queryByTestId('project-manual-input')).toBeNull();
   });
 

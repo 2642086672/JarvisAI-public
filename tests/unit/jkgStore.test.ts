@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 const mockInitialize = jest.fn<() => Promise<unknown>>();
+const mockReadLink = jest.fn<() => Promise<unknown>>();
 
 jest.mock('@/services/jme/jmeProvider', () => ({
   initializeJmeRuntime: () => mockInitialize(),
+}));
+
+jest.mock('@/services/security/apiKeyStore', () => ({
+  getDesktopLinkStore: async () => ({
+    readLink: () => mockReadLink(),
+  }),
 }));
 
 jest.mock('@/utils/logger', () => ({
@@ -34,18 +41,17 @@ function errorResponse(
   return jsonResponse({ error: { code, message: 'boom', details } }, status);
 }
 
-const STATUS_READY = {
+const DESKTOP_OVERVIEW_READY = {
   enabled: true,
-  enabled_source: 'settings',
   state: 'ready',
-  usable: true,
-  schema_ready: true,
-  missing_tables: [],
-  present_tables: ['jkg_nodes'],
-  schema_version_expected: 1,
-  page_size: 20,
-  max_page_size: 100,
-  max_scan: 1000,
+  status: 'ready',
+  node_count: 4,
+  edge_count: 2,
+  memory_count: 10,
+  active_memory_count: 8,
+  source_count: 2,
+  entity_counts: { PERSON: 1, PROJECT: 2, EVENT: 1 },
+  updated_at: '2026-12-03T12:00:00Z',
 };
 
 const OVERVIEW = {
@@ -165,6 +171,12 @@ function installRuntime(fetchImpl: (url: string, init?: RequestInit) => Response
     fetchImpl(url, init),
   ) as unknown as jest.Mock<(...args: unknown[]) => unknown>;
   globalThis.fetch = fetchMock as unknown as typeof fetch;
+  mockReadLink.mockResolvedValue({
+    baseUrl: BASE,
+    deviceToken: TOKEN,
+    deviceId: 'dev-1',
+    deviceName: 'Desktop',
+  });
   mockInitialize.mockResolvedValue({
     getSettings: async () => ({
       enabled: true,
@@ -176,9 +188,10 @@ function installRuntime(fetchImpl: (url: string, init?: RequestInit) => Response
   return fetchMock;
 }
 
-function installDisabledRuntime() {
-  const fetchMock = jest.fn(async () => jsonResponse(STATUS_READY));
+function installUnlinkedRuntime() {
+  const fetchMock = jest.fn(async () => jsonResponse(DESKTOP_OVERVIEW_READY));
   globalThis.fetch = fetchMock as unknown as typeof fetch;
+  mockReadLink.mockResolvedValue(null);
   mockInitialize.mockResolvedValue({
     getSettings: async () => ({
       enabled: false,
@@ -195,6 +208,7 @@ const realFetch = globalThis.fetch;
 beforeEach(() => {
   useJkgStore.getState().reset();
   mockInitialize.mockReset();
+  mockReadLink.mockReset();
 });
 
 afterEach(() => {
@@ -204,7 +218,7 @@ afterEach(() => {
 describe('JkgStore · disabled', () => {
   it('phase 变成 disabled 且不发任何数据请求', async () => {
     const fetchMock = installRuntime(() =>
-      jsonResponse({ ...STATUS_READY, state: 'disabled', usable: false, enabled: false, schema_ready: false }),
+      jsonResponse({ ...DESKTOP_OVERVIEW_READY, state: 'disabled', enabled: false }),
     );
 
     await useJkgStore.getState().refreshStatus();
@@ -212,9 +226,9 @@ describe('JkgStore · disabled', () => {
     const state = useJkgStore.getState();
     expect(state.phase).toBe('disabled');
     expect(state.error).toBeNull();
-    // 只请求了 /status，没有 /overview 或 /nodes。
+    // 只请求了 /api/v1/jme/jkg/overview，没有 /nodes。
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]![0]).toContain('/api/v1/jkg/status');
+    expect(fetchMock.mock.calls[0]![0]).toContain('/api/v1/jme/jkg/overview');
   });
 
   it('disabled 时清空上一次的数据，不冒充当前事实', async () => {
@@ -230,7 +244,7 @@ describe('JkgStore · disabled', () => {
     });
 
     installRuntime(() =>
-      jsonResponse({ ...STATUS_READY, state: 'disabled', usable: false }),
+      jsonResponse({ ...DESKTOP_OVERVIEW_READY, state: 'disabled', enabled: false }),
     );
     await useJkgStore.getState().refreshStatus();
 
@@ -252,25 +266,23 @@ describe('JkgStore · disabled', () => {
     expect(useJkgStore.getState().nodes).toEqual([]);
   });
 
-  it('JME 本身未启用时也是 disabled，且文案说明原因', async () => {
-    installDisabledRuntime();
+  it('未配对电脑端时进入 offline 且 phase 保持 idle', async () => {
+    const fetchMock = installUnlinkedRuntime();
     await useJkgStore.getState().refreshStatus();
     const state = useJkgStore.getState();
-    expect(state.phase).toBe('disabled');
+    expect(state.phase).toBe('idle');
+    expect(state.offline).toBe(true);
     expect(state.error).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
 describe('JkgStore · schema_not_ready', () => {
-  it('phase 变成 schema_not_ready 并保留缺失表', async () => {
+  it('phase 变成 schema_not_ready 并清空旧数据', async () => {
     const fetchMock = installRuntime(() =>
       jsonResponse({
-        ...STATUS_READY,
+        ...DESKTOP_OVERVIEW_READY,
         state: 'schema_not_ready',
-        usable: false,
-        schema_ready: false,
-        missing_tables: ['jkg_nodes', 'jkg_edges'],
-        present_tables: [],
       }),
     );
 
@@ -278,7 +290,7 @@ describe('JkgStore · schema_not_ready', () => {
 
     const state = useJkgStore.getState();
     expect(state.phase).toBe('schema_not_ready');
-    expect(state.status?.missingTables).toEqual(['jkg_nodes', 'jkg_edges']);
+    expect(state.status?.schemaReady).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -289,7 +301,7 @@ describe('JkgStore · schema_not_ready', () => {
       nodeTotal: 1,
     });
     installRuntime(() =>
-      jsonResponse({ ...STATUS_READY, state: 'schema_not_ready', usable: false }),
+      jsonResponse({ ...DESKTOP_OVERVIEW_READY, state: 'schema_not_ready' }),
     );
 
     await useJkgStore.getState().refreshStatus();
@@ -302,8 +314,8 @@ describe('JkgStore · schema_not_ready', () => {
 
 describe('JkgStore · ready', () => {
   const readyPlan: FetchPlan = (url) => {
-    if (url.includes('/status')) {
-      return jsonResponse(STATUS_READY);
+    if (url.includes('/jme/jkg/overview')) {
+      return jsonResponse(DESKTOP_OVERVIEW_READY);
     }
     if (url.includes('/overview')) {
       return jsonResponse(OVERVIEW);
@@ -388,7 +400,7 @@ describe('JkgStore · ready', () => {
   it('total 为 null 时 store 保留 null 而不是 0', async () => {
     installRuntime((url) => {
       if (url.includes('/status')) {
-        return jsonResponse(STATUS_READY);
+        return jsonResponse(DESKTOP_OVERVIEW_READY);
       }
       return jsonResponse(pageOf([], { total: null, total_pages: null, truncated: true }));
     });
@@ -402,7 +414,7 @@ describe('JkgStore · ready', () => {
   it('selectNode 读出节点详情', async () => {
     installRuntime((url) => {
       if (url.includes('/status')) {
-        return jsonResponse(STATUS_READY);
+        return jsonResponse(DESKTOP_OVERVIEW_READY);
       }
       if (url.includes('/nodes/n1')) {
         return jsonResponse({
@@ -436,10 +448,16 @@ describe('JkgStore · 错误态', () => {
     expect(state.status).toBeNull();
   });
 
-  it('网络异常时文案提示检查服务地址', async () => {
+  it('网络异常时进入 offline 态且不抛未捕获错误', async () => {
     globalThis.fetch = jest.fn(async () => {
       throw new Error('fetch failed');
     }) as unknown as typeof fetch;
+    mockReadLink.mockResolvedValue({
+      baseUrl: BASE,
+      deviceToken: TOKEN,
+      deviceId: 'dev-1',
+      deviceName: 'Desktop',
+    });
     mockInitialize.mockResolvedValue({
       getSettings: async () => ({ enabled: true, baseUrl: BASE, timeoutMs: 2000 }),
       tokenStore: { readJmeToken: async () => TOKEN },
@@ -448,14 +466,15 @@ describe('JkgStore · 错误态', () => {
     await useJkgStore.getState().refreshStatus();
 
     const state = useJkgStore.getState();
-    expect(state.phase).toBe('error');
-    expect(state.error).toBe('无法连接 JKG 后端，请检查 JME 服务地址或网络。');
+    expect(state.offline).toBe(true);
+    expect(state.phase).toBe('idle');
+    expect(state.error).toBeNull();
   });
 
   it('节点列表失败时清空列表并进入 error', async () => {
     installRuntime((url) => {
-      if (url.includes('/status')) {
-        return jsonResponse(STATUS_READY);
+      if (url.includes('/jme/jkg/overview')) {
+        return jsonResponse(DESKTOP_OVERVIEW_READY);
       }
       return errorResponse(500, 'internal_error');
     });
@@ -496,8 +515,8 @@ describe('JkgStore · 并发与 reset', () => {
     let nodeCallCount = 0;
 
     installRuntime((url) => {
-      if (url.includes('/status')) {
-        return jsonResponse(STATUS_READY);
+      if (url.includes('/jme/jkg/overview')) {
+        return jsonResponse(DESKTOP_OVERVIEW_READY);
       }
       nodeCallCount += 1;
       if (nodeCallCount === 1) {
@@ -528,7 +547,7 @@ describe('JkgStore · 并发与 reset', () => {
   });
 
   it('reset 回到 idle 并清空一切', async () => {
-    installRuntime(() => jsonResponse(STATUS_READY));
+    installRuntime(() => jsonResponse(DESKTOP_OVERVIEW_READY));
     await useJkgStore.getState().refreshStatus();
     expect(useJkgStore.getState().phase).toBe('ready');
 
@@ -544,18 +563,21 @@ describe('JkgStore · 并发与 reset', () => {
 
   it('刷新状态会使在途的数据请求失效', async () => {
     installRuntime((url) => {
-      if (url.includes('/status')) {
-        return jsonResponse(STATUS_READY);
+      if (url.includes('/jme/jkg/overview')) {
+        return jsonResponse(DESKTOP_OVERVIEW_READY);
       }
-      return jsonResponse(OVERVIEW);
+      return jsonResponse({
+        ...OVERVIEW,
+        counts: { nodes: 99, edges: 2, sources: 2, invalidated_sources: 0 },
+      });
     });
     await useJkgStore.getState().refreshStatus();
     const pending = useJkgStore.getState().loadOverview();
     // 状态刷新会递增 overview 的请求号。
     await useJkgStore.getState().refreshStatus();
     await pending;
-    // overview 仍为 null（那次响应已被判过期），而不是留下半份数据。
-    expect(useJkgStore.getState().overview).toBeNull();
+    // 在途的 loadOverview (99) 被丢弃，保留 refreshStatus 的值 (4)。
+    expect(useJkgStore.getState().overview?.counts.nodes).toBe(4);
   });
 });
 
@@ -629,8 +651,8 @@ function taskState(overrides: Partial<JkgInitTask> = {}): JkgInitTask {
 describe('JkgStore · 历史建图 · 预览与列表', () => {
   it('loadInitPreview 读出预览，且不改变 phase 与图数据', async () => {
     installRuntime((url) => {
-      if (url.includes('/status')) {
-        return jsonResponse(STATUS_READY);
+      if (url.includes('/jme/jkg/overview')) {
+        return jsonResponse(DESKTOP_OVERVIEW_READY);
       }
       if (url.includes('/nodes')) {
         return jsonResponse(pageOf([makeNode('n1')]));
@@ -656,8 +678,8 @@ describe('JkgStore · 历史建图 · 预览与列表', () => {
 
   it('loadInitPreview 失败只写 initError，不把页面切成 error 态', async () => {
     installRuntime((url) => {
-      if (url.includes('/status')) {
-        return jsonResponse(STATUS_READY);
+      if (url.includes('/jme/jkg/overview')) {
+        return jsonResponse(DESKTOP_OVERVIEW_READY);
       }
       if (url.includes('/nodes')) {
         return jsonResponse(pageOf([makeNode('n1')]));
@@ -680,8 +702,8 @@ describe('JkgStore · 历史建图 · 预览与列表', () => {
 
   it('loadInitTasks 取列表，并把最新任务设为当前任务', async () => {
     installRuntime((url) => {
-      if (url.includes('/status')) {
-        return jsonResponse(STATUS_READY);
+      if (url.includes('/jme/jkg/overview')) {
+        return jsonResponse(DESKTOP_OVERVIEW_READY);
       }
       return jsonResponse({
         data: [initTaskJson({ task_id: 'newest', status: 'PAUSED' })],
@@ -702,7 +724,7 @@ describe('JkgStore · 历史建图 · 预览与列表', () => {
     useJkgStore.setState({ initTask: taskState({ taskId: 't1', status: 'PAUSED' }) });
     installRuntime((url) => {
       if (url.includes('/status')) {
-        return jsonResponse(STATUS_READY);
+        return jsonResponse(DESKTOP_OVERVIEW_READY);
       }
       return jsonResponse({
         data: [initTaskJson({ task_id: 't2', status: 'COMPLETED' }), initTaskJson({ task_id: 't1', status: 'RUNNING' })],
@@ -844,7 +866,7 @@ describe('JkgStore · 历史建图 · 失败明细与重置', () => {
     let resolveRun: ((response: Response) => void) | null = null;
     installRuntime((url) => {
       if (url.includes('/status')) {
-        return jsonResponse(STATUS_READY);
+        return jsonResponse(DESKTOP_OVERVIEW_READY);
       }
       return new Promise<Response>((resolve) => {
         resolveRun = resolve;

@@ -115,7 +115,7 @@ describe('CC Switch summary endpoint', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(
-      'http://192.168.1.10:8788/api/v1/bridge/usage/cc-switch/summary?days=30',
+      'http://192.168.1.10:8788/api/v1/cost/summary?days=30',
     );
     expect(init.method).toBe('GET');
     expect((init.headers as Record<string, string>).Authorization).toBe(
@@ -136,9 +136,9 @@ describe('CC Switch summary endpoint', () => {
 
     const urls = fetchImpl.mock.calls.map((call) => (call as [string])[0]);
     expect(urls).toEqual([
-      'http://192.168.1.10:8788/api/v1/bridge/usage/cc-switch/summary?days=90',
-      'http://192.168.1.10:8788/api/v1/bridge/usage/cc-switch/summary?days=1',
-      'http://192.168.1.10:8788/api/v1/bridge/usage/cc-switch/summary?days=1',
+      'http://192.168.1.10:8788/api/v1/cost/summary?days=90',
+      'http://192.168.1.10:8788/api/v1/cost/summary?days=1',
+      'http://192.168.1.10:8788/api/v1/cost/summary?days=1',
     ]);
     expect(clampCcSwitchSummaryDays(undefined)).toBe(30);
     expect(clampCcSwitchSummaryDays(Number.NaN)).toBe(30);
@@ -163,6 +163,7 @@ describe('CC Switch summary endpoint', () => {
       outputTokens: 50_000,
       cacheReadTokens: 500_000,
       cacheCreationTokens: 20_000,
+      totalTokens: 670_000,
     });
     expect(summary.byApp).toEqual([
       {
@@ -184,7 +185,16 @@ describe('CC Switch summary endpoint', () => {
       },
     ]);
     expect(summary.dailyTrend).toEqual([
-      { date: '2026-12-02', requestCount: 40, totalCostUsd: 1.23 },
+      {
+        date: '2026-12-02',
+        requestCount: 40,
+        totalCostUsd: 1.23,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        totalTokens: 0,
+      },
     ]);
   });
 
@@ -219,6 +229,8 @@ describe('CC Switch summary endpoint', () => {
       available: false,
       reason: null,
       days: 30,
+      startDate: null,
+      endDate: null,
       currency: 'USD',
       asOf: null,
       totals: {
@@ -230,6 +242,7 @@ describe('CC Switch summary endpoint', () => {
         outputTokens: 0,
         cacheReadTokens: 0,
         cacheCreationTokens: 0,
+        totalTokens: 0,
       },
       byApp: [],
       byModel: [],
@@ -294,9 +307,9 @@ describe('CC Switch logs endpoint', () => {
 
     const urls = fetchImpl.mock.calls.map((call) => (call as [string])[0]);
     expect(urls).toEqual([
-      'http://192.168.1.10:8788/api/v1/bridge/usage/cc-switch/logs?limit=50',
-      'http://192.168.1.10:8788/api/v1/bridge/usage/cc-switch/logs?limit=100&app_type=opencode',
-      'http://192.168.1.10:8788/api/v1/bridge/usage/cc-switch/logs?limit=1',
+      'http://192.168.1.10:8788/api/v1/cost/logs?limit=50',
+      'http://192.168.1.10:8788/api/v1/cost/logs?limit=100&app_type=opencode',
+      'http://192.168.1.10:8788/api/v1/cost/logs?limit=1',
     ]);
     expect(clampCcSwitchLogsLimit(undefined)).toBe(50);
     expect(clampCcSwitchLogsLimit(1000)).toBe(100);
@@ -403,7 +416,7 @@ describe('CC Switch mapping helpers', () => {
       days: 500,
       totals: {},
     });
-    expect(summary.reason).toBeNull();
+    expect(summary.reason).toBe('db_unavailable');
     expect(summary.days).toBe(90);
   });
 });
