@@ -254,7 +254,8 @@ export function JaiPlanTraceCard({
 const styles = StyleSheet.create({
   container: {
     marginBottom: spacing.xs,
-    maxWidth: '92%',
+    maxWidth: '94%',
+    width: '100%',
     gap: spacing.xs,
   },
   summaryRow: {

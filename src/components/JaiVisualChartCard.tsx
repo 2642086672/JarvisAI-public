@@ -153,19 +153,18 @@ export function JaiVisualChartCard({ data }: JaiVisualChartCardProps) {
       {/* 3. 近 7 天消费/Token 柱状图 */}
       {trend.length > 0 ? (
         <View style={styles.section} testID="jai-visual-trend">
-          <View style={styles.ratioHeader}>
-            <Text style={[styles.ratioLabel, { color: theme.colors.textSecondary }]}>
-              近 {trend.length} 天趋势（点击柱子查看）
+          <Text style={[styles.ratioLabel, { color: theme.colors.textSecondary }]}>
+            近 {trend.length} 天趋势（点击柱子查看）
+          </Text>
+          {activePoint !== null && activePoint !== undefined ? (
+            <Text
+              numberOfLines={1}
+              style={[styles.trendDetail, { color: theme.colors.accent }]}
+              testID="jai-visual-trend-detail"
+            >
+              {activePoint.date} · {formatTokenCount(activePoint.tokens)} tok · {activePoint.costLabel}
             </Text>
-            {activePoint !== null && activePoint !== undefined ? (
-              <Text
-                style={[styles.ratioPct, { color: theme.colors.accent }]}
-                testID="jai-visual-trend-detail"
-              >
-                {activePoint.date} · {formatTokenCount(activePoint.tokens)} tok · {activePoint.costLabel}
-              </Text>
-            ) : null}
-          </View>
+          ) : null}
           <View style={styles.chartRow}>
             {trend.map((pt) => {
               const ratio = maxTrendVal > 0 ? pt.value / maxTrendVal : 0;
@@ -292,6 +291,12 @@ const styles = StyleSheet.create({
   },
   ratioPct: {
     ...typography.caption,
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  trendDetail: {
+    ...typography.caption,
+    fontWeight: '600',
   },
   barTrack: {
     borderRadius: 4,
