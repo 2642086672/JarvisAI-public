@@ -46,16 +46,33 @@ interface RawPlanStep {
   args?: unknown;
 }
 
-function stripJsonFences(raw: string): string {
-  return raw
-    .trim()
+const COST_USAGE_FALLBACK_PATTERN =
+  /(token|用量|消耗|账单|花了多少|用了多少|成本|费用|预算|cost\s*summary|spending|budget\s*status)/i;
+const PC_BRIDGE_FALLBACK_PATTERN =
+  /(电脑|桌面|工作台).*(状态|进度|运行|项目|分支)|pc\s*bridge/i;
+
+function stripThinkingAndFences(raw: string): string {
+  // 1. 剥离 <think>...</think> 思考块（含多个或大小写变体）
+  const withoutThink = raw
+    .replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, '')
+    .trim();
+  // 2. 剥离 Markdown 代码围栏 ```json ... ```
+  const fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(withoutThink);
+  const unfenced = (fenceMatch?.[1] ?? withoutThink)
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
+  // 3. 提取首尾 { ... } 区间
+  const firstBrace = unfenced.indexOf('{');
+  const lastBrace = unfenced.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return unfenced.slice(firstBrace, lastBrace + 1);
+  }
+  return unfenced;
 }
 
 function parsePlanSteps(raw: string): RawPlanStep[] | null {
-  const cleaned = stripJsonFences(raw);
+  const cleaned = stripThinkingAndFences(raw);
   try {
     const parsed = JSON.parse(cleaned) as { steps?: unknown };
     if (Array.isArray(parsed.steps)) {
@@ -74,6 +91,48 @@ function parsePlanSteps(raw: string): RawPlanStep[] | null {
       }
     }
   }
+  return null;
+}
+
+function buildDeterministicFallbackPlan(
+  userMessage: string,
+  toolRegistry: JaiToolRegistry,
+): JaiPlanStep[] | null {
+  if (COST_USAGE_FALLBACK_PATTERN.test(userMessage) && toolRegistry.has('cost_summary')) {
+    const range: 'today' | 'month' | 'all' = /(本月|这个月|当月|月度|month)/i.test(userMessage)
+      ? 'month'
+      : /(全部|累计|总共|所有|历史|all)/i.test(userMessage)
+        ? 'all'
+        : 'today';
+    const args = { range };
+    return [
+      {
+        id: 'step_1',
+        title: '查询成本与用量',
+        toolName: 'cost_summary',
+        args,
+        riskLevel: toolRegistry.getRiskLevel('cost_summary', args),
+        status: 'pending',
+        retries: 0,
+      },
+    ];
+  }
+
+  if (PC_BRIDGE_FALLBACK_PATTERN.test(userMessage) && toolRegistry.has('pc_bridge_status')) {
+    const args = {};
+    return [
+      {
+        id: 'step_1',
+        title: '查询电脑工作台状态',
+        toolName: 'pc_bridge_status',
+        args,
+        riskLevel: toolRegistry.getRiskLevel('pc_bridge_status', args),
+        status: 'pending',
+        retries: 0,
+      },
+    ];
+  }
+
   return null;
 }
 
@@ -122,6 +181,15 @@ export async function generatePlan(
       ],
     });
   } catch (error) {
+    const fallbackSteps = buildDeterministicFallbackPlan(params.userMessage, params.toolRegistry);
+    if (fallbackSteps !== null) {
+      return {
+        ok: true,
+        steps: fallbackSteps,
+        truncated: false,
+        usageCostMicroCny: 0,
+      };
+    }
     return {
       ok: false,
       fallbackToDirectChat: true,
@@ -132,6 +200,15 @@ export async function generatePlan(
 
   const rawSteps = parsePlanSteps(response.content);
   if (rawSteps === null || rawSteps.length === 0) {
+    const fallbackSteps = buildDeterministicFallbackPlan(params.userMessage, params.toolRegistry);
+    if (fallbackSteps !== null) {
+      return {
+        ok: true,
+        steps: fallbackSteps,
+        truncated: false,
+        usageCostMicroCny: response.costMicroCny,
+      };
+    }
     return {
       ok: false,
       fallbackToDirectChat: true,
@@ -146,6 +223,15 @@ export async function generatePlan(
   });
 
   if (validRaw.length === 0) {
+    const fallbackSteps = buildDeterministicFallbackPlan(params.userMessage, params.toolRegistry);
+    if (fallbackSteps !== null) {
+      return {
+        ok: true,
+        steps: fallbackSteps,
+        truncated: false,
+        usageCostMicroCny: response.costMicroCny,
+      };
+    }
     return {
       ok: false,
       fallbackToDirectChat: true,

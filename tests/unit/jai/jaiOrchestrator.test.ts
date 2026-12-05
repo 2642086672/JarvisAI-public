@@ -531,4 +531,68 @@ describe('JAI Orchestrator & ChatEngine integration', () => {
     expect(costExec).not.toHaveBeenCalled();
     expect(streamChatCompletion).toHaveBeenCalledTimes(1);
   });
+
+  it('routes "我用了多少 token 今天" end-to-end through cost_summary and emits JaiExecutionTrace', async () => {
+    const costExec = jest.fn<
+      (args: Record<string, unknown>, context: ToolExecutionContext) => Promise<ToolExecutionResult>
+    >(async (args) => ({
+      content: `统计范围：${String(args.range)}\n请求数：3 次\nToken：输入 1200 / 输出 450`,
+      summary: '3 次请求 · ¥0.01',
+    }));
+    const registry = new JaiToolRegistry().register({
+      name: 'cost_summary',
+      label: '查询成本',
+      description: '查询成本',
+      riskLevel: 'L0',
+      allowedArgKeys: ['range'],
+      requiredArgKeys: [],
+      execute: costExec,
+    });
+
+    const complete = jest.fn<JaiCompletionFn>(async (req: JaiCompletionRequest) => {
+      if (req.messages[0]?.content.includes('规划器')) {
+        return {
+          content:
+            '<think>需要查今日用量</think>\n```json\n{"steps":[{"title":"查询今日用量","toolName":"cost_summary","args":{"range":"today"}}]}\n```',
+          usage: null,
+          usageSource: 'estimated' as const,
+          costMicroCny: 0,
+          latencyMs: 5,
+          providerRequestId: null,
+          finishReason: 'stop',
+        };
+      }
+      return {
+        content: '今天共发起 3 次请求，输入 1200 tokens，输出 450 tokens。',
+        usage: null,
+        usageSource: 'estimated' as const,
+        costMicroCny: 0,
+        latencyMs: 5,
+        providerRequestId: null,
+        finishReason: 'stop',
+      };
+    });
+
+    const result = await new JaiOrchestrator().run({
+      userMessage: '我用了多少 token 今天',
+      history: makeUserHistory('我用了多少 token 今天'),
+      baseSystemPrompt: null,
+      persona: null,
+      memoryContext: null,
+      contextWindowTokens: 16000,
+      maxOutputTokens: 1024,
+      primaryModelLabel: 'deepseek-flash',
+      fastModelLabel: null,
+      toolRegistry: registry,
+      complete,
+      signal: new AbortController().signal,
+    });
+
+    expect(result.handled).toBe(true);
+    expect(costExec).toHaveBeenCalledWith({ range: 'today' }, expect.anything());
+    expect(result.trace.intent).toBe('plan_and_act');
+    expect(result.trace.intentSource).toBe('rule');
+    expect(result.trace.steps).toHaveLength(1);
+    expect(result.trace.steps[0]?.status).toBe('succeeded');
+  });
 });

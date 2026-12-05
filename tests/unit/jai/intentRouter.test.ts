@@ -32,6 +32,14 @@ describe('JAI intentRouter', () => {
       intent: 'plan_and_act',
       confident: true,
     });
+    expect(classifyIntentByRules('我用了多少 token 今天')).toEqual({
+      intent: 'plan_and_act',
+      confident: true,
+    });
+    expect(classifyIntentByRules('本月TOKEN用量和消耗是多少')).toEqual({
+      intent: 'plan_and_act',
+      confident: true,
+    });
     expect(classifyIntentByRules('请联网搜一下 React Native 0.76 发布内容')).toEqual({
       intent: 'plan_and_act',
       confident: true,

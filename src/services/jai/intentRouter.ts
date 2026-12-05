@@ -13,8 +13,7 @@ export interface RuleClassification {
 }
 
 const PLAN_AND_ACT_PATTERNS: readonly RegExp[] = [
-  /查(一下|看)?(今天|本月|最近|总)?(成本|花费|费用|消费|账单|预算)/i,
-  /花了多少(钱|预算)?/i,
+  /(token|用量|消耗|账单|花了多少|用了多少|成本|费用|预算)/i,
   /(cost\s*summary|spending|budget\s*status)/i,
   /(联网|上网)(搜|查|找)/i,
   /(搜一下|搜索一下|查一下最新|最新消息|实时)/i,
