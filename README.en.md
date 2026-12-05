@@ -27,7 +27,7 @@
 
 **JarvisAI** is a local-first, cross-device personal AI hub that has evolved into a **unified monorepo architecture combining a mobile Expo App and a lightweight Windows/macOS native desktop client**:
 
-- **Mobile App (iOS / Android, 100% Expo Go compatible)**: React Native 0.88 + Expo SDK 58 + TypeScript; includes an offline lightweight JME memory store, stores API keys and device tokens exclusively in `expo-secure-store`, provides a single Settings toggle for automatic LAN discovery and modal pairing with your desktop, and features **"Remote Projects"** in the top-left of the home screen to directly drive native desktop agents and resume conversations.
+- **Mobile App (iOS / Android, 100% Expo Go compatible)**: React Native 0.88 + Expo SDK 58 + TypeScript; full-screen immersive chat with a left slide-out drawer (avatar button opens Settings); built-in **JAI Agent Hub** (fast/primary model-tier routing, hardcoded `L0-L3` approval gate, 3-state autonomous web search with `web_search → web_fetch` 2-step deep read, 8 native Generative UI cards, and zero-key market/weather/local-calc tools); offline JME memory store with `expo-secure-store` credentials and single-toggle LAN desktop pairing.
 - **Desktop Client (macOS & Windows native apps, `desktop/`)**: Tauri 2 (native window + system tray) + embedded Python FastAPI daemon + React console; includes a full built-in JME memory engine (supporting read-only import from legacy `jme.db`), **CC Switch** read-only cost governance (strictly blocking reads of secret fields), unified desktop model management and two-way sync, and automatic discovery of local agent projects and session histories (`OpenCode` / `Claude Code` / `Codex` / `DSH`).
 - **Standalone Open-Source Memory Ecosystem**: The standalone memory infrastructure for third-party AI applications has been extracted to the open-source repository [JarvisMind](https://github.com/marcuslong0618/JarvisMind) (MIT).
 
@@ -53,6 +53,7 @@ This repository is the public main development repository. Feedback, suggestions
 | 2026-12-04 | **2.0.1**: Settings redesign, account module scaffold, open-source licenses & about page, new app icons |
 | 2026-12-04 | **2.1.0**: Unified mobile + desktop monorepo (`desktop/` merged into main), dual-mode JME with two-way incremental sync, built-in desktop JME + CC Switch read-only cost governance + unified desktop model sync, Expo Go single-toggle LAN discovery & pairing, home-screen "Remote Projects" native agent history & resume, one-click macOS Tauri 2 `.app` build |
 | 2026-12-05 | **2.1.1**: Merged Windows Tauri 2 native build script (`desktop/win/build-win-app.ps1`) with all 27 Rust unit tests green, closed security & hygiene items (`WT-1` / `WT-2` / `PB-7`), removed deprecated V1 standalone directories (`jme/`, `pc-bridge/`) and orphan placeholder pages, full-repo test gates passing with 0 failures |
+| 2026-12-05 | **JAI-01 / 02 (`feat/jai-01-core`)**: Shipped **Jarvis Agent Intelligence** orchestrator (rule-first intent routing, fast/primary model-tier routing, hardcoded `L0-L3` approval gate, bounded `MAX_STEPS=5` / `MAX_RETRIES=2` self-correction), immersive chat with left slide-out drawer (pin/search/avatar-to-settings), 3-state `auto` web search with automatic `web_search → web_fetch` 2-step deep read, 8 native Generative UI visualization cards + Markdown table rendering, and zero-key `market_quote` / `weather_forecast` / `smart_calc` tools |
 
 ---
 
@@ -110,7 +111,7 @@ New-NetFirewallRule -DisplayName "Jarvis Desktop 7890" -Direction Inbound -Proto
 ### 4. Run Tests
 
 ```bash
-# Mobile TypeScript check & full Jest suite (135 suites / 1434 tests)
+# Mobile TypeScript check & full Jest suite (151 suites / 1481 tests)
 npx tsc --noEmit
 npx jest --maxWorkers=2
 

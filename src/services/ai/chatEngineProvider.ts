@@ -108,6 +108,33 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
     const jaiToolRegistry = createDefaultJaiToolRegistry({
       legacyToolRegistry,
       fetchImpl: streamFetch,
+      readPcBridgeStatus: async () => {
+        const { getDesktopLinkStore } = await import('@/services/security/apiKeyStore');
+        const store = await getDesktopLinkStore();
+        const link = await store.readLink();
+        if (link !== null) {
+          const client = new RemoteAgentClient({ link, fetchImpl: streamFetch });
+          const projectList = await client.listProjects(false);
+          const lines: string[] = [
+            `已连接电脑：${projectList.device_name || link.deviceName}`,
+            `项目（共 ${projectList.projects.length} 个）：`,
+          ];
+          for (const item of projectList.projects.slice(0, 20)) {
+            const branch = item.git?.branch || '未知';
+            const dirty = item.git?.dirty_count ?? 0;
+            lines.push(`- ${item.project_id} | ${item.name} | 分支 ${branch} | 未提交文件 ${dirty}`);
+          }
+          return {
+            content: `<pc-bridge-status>\n${lines.join('\n')}\n</pc-bridge-status>`,
+            summary: `${projectList.device_name || link.deviceName} · ${projectList.projects.length} 个项目`,
+          };
+        }
+        const legacy = legacyToolRegistry.get('pc_bridge_status');
+        if (legacy !== null) {
+          return legacy.execute({}, { signal: new AbortController().signal, timeoutMs: 8000 });
+        }
+        throw new Error('尚未连接电脑端，请在「设置 → 接受服务端连接」完成配对。');
+      },
       getUnifiedJmeService: async () => {
         try {
           const runtime = await initializeUnifiedMemory();

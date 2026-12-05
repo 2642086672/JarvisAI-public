@@ -27,7 +27,7 @@
 
 **JarvisAI** 是本地优先的跨端个人 AI 中枢，现已演进为**「手机端 Expo App + 轻量化 Win/Mac 原生桌面端」统一单仓架构**：
 
-- **手机端（iOS / Android，100% 兼容 Expo Go）**：React Native 0.88 + Expo SDK 58 + TypeScript；内置离线轻量 JME 记忆库，API Key 与设备令牌统一存入 `expo-secure-store`；设置页单开关自动发现局域网电脑并弹窗配对；首页左上角「远程项目」可直接驱动电脑端原生 Agent 对话与续聊。
+- **手机端（iOS / Android，100% 兼容 Expo Go）**：React Native 0.88 + Expo SDK 58 + TypeScript；全屏沉浸聊天 + 左侧滑出抽屉（头像直达设置）；内置 **JAI 智能中枢**（快慢模型省钱路由、`L0-L3` 审批分级、自主三态联网、`web_search → web_fetch` 两步深读、8 种原生 Generative UI 可视化卡片、免 Key 行情/天气/本地计算工具）；内置离线轻量 JME 记忆库，API Key 与设备令牌统一存入 `expo-secure-store`；设置页单开关自动发现局域网电脑并弹窗配对。
 - **桌面端（macOS & Windows 原生客户端，`desktop/`）**：Tauri 2（原生窗口 + 系统托盘）+ 内嵌 Python FastAPI 守护进程 + React 控制台；内置完整 JME 记忆库（支持只读导入旧 `jme.db`）、**CC Switch** 只读成本管控（严禁读密钥字段）、电脑端模型统一管理与双向同步，以及本机 Agent（OpenCode / Claude Code / Codex / DSH）项目与历史会话自动探测。
 - **独立开源记忆生态**：面向第三方 AI 应用的独立记忆基础设施已拆分至开源仓库 [JarvisMind](https://github.com/marcuslong0618/JarvisMind)（MIT）。
 
@@ -53,6 +53,7 @@
 | 2026-12-04 | **2.0.1**：设置页改版、账户模块预留、关于页开源信息、新图标 |
 | 2026-12-04 | **2.1.0**：手机端 + 桌面端统一单仓（`desktop/` 并入主仓）、双模 JME 与双向增量同步、桌面内置 JME + CC Switch 只读成本管控 + 电脑端模型统一管理同步、Expo Go 单开关局域网发现配对、首页「远程项目」原生 Agent 历史对话与续聊、macOS Tauri 2 原生 `.app` 一键构建 |
 | 2026-12-05 | **2.1.1**：合入 Windows Tauri 2 原生打包脚本（`desktop/win/build-win-app.ps1`）与 Rust 27 项单测全绿、关闭安全与卫生遗留项（`WT-1` / `WT-2` / `PB-7`）、移除废弃 V1 独立目录（`jme/`、`pc-bridge/`）与孤立占位页、全仓测试门禁 0 failed |
+| 2026-12-05 | **JAI-01 / 02（`feat/jai-01-core`）**：上线 **Jarvis Agent Intelligence 智能中枢**（三类意图分流、快慢模型省钱路由、硬编码 `L0-L3` 审批闸门、`MAX_STEPS=5` / `MAX_RETRIES=2` 有界自纠）、沉浸聊天与左侧滑出抽屉（会话置顶/搜索/头像进设置）、默认 `auto` 自主联网与 `web_search → web_fetch` 自动两步深读、8 种原生 Generative UI 可视化卡片 + Markdown 表格渲染，以及免 Key `market_quote` / `weather_forecast` / `smart_calc` 工具套件 |
 
 ---
 
@@ -110,7 +111,7 @@ New-NetFirewallRule -DisplayName "Jarvis Desktop 7890" -Direction Inbound -Proto
 ### 4. 运行测试
 
 ```bash
-# 手机端类型检查与全量 Jest（135 suites / 1434 tests）
+# 手机端类型检查与全量 Jest（151 suites / 1481 tests）
 npx tsc --noEmit
 npx jest --maxWorkers=2
 

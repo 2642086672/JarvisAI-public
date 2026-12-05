@@ -834,8 +834,8 @@ const styles = StyleSheet.create({
     bottom: 80,
     left: 0,
     position: 'absolute',
-    top: 56,
-    width: 22,
+    top: 112,
+    width: 14,
     zIndex: 20,
   },
   flex: {
