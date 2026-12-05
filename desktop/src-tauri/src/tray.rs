@@ -29,6 +29,8 @@ use tauri::{
 pub const ITEM_STATUS: &str = "status";
 pub const ITEM_SHOW: &str = "show";
 pub const ITEM_PAUSE: &str = "pause";
+pub const ITEM_RESTART: &str = "restart";
+pub const ITEM_LOGS: &str = "logs";
 pub const ITEM_QUIT: &str = "quit";
 
 /// 托盘图标的 id。
@@ -103,6 +105,8 @@ pub fn build(app: &AppHandle, icon: Option<Image<'_>>) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let quit = MenuItem::with_id(app, ITEM_QUIT, "退出", true, None::<&str>)?;
+    let restart = MenuItem::with_id(app, ITEM_RESTART, "重启核心服务", true, None::<&str>)?;
+    let logs = MenuItem::with_id(app, ITEM_LOGS, "查看日志目录", true, None::<&str>)?;
     let separator_top = PredefinedMenuItem::separator(app)?;
     let separator_bottom = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
@@ -112,6 +116,8 @@ pub fn build(app: &AppHandle, icon: Option<Image<'_>>) -> tauri::Result<()> {
             &separator_top,
             &show,
             &pause,
+            &restart,
+            &logs,
             &separator_bottom,
             &quit,
         ],
@@ -125,6 +131,8 @@ pub fn build(app: &AppHandle, icon: Option<Image<'_>>) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().0.as_str() {
             ITEM_SHOW => show_main(app),
             ITEM_PAUSE => toggle_pause(app),
+            ITEM_RESTART => restart_core(app),
+            ITEM_LOGS => crate::commands::open_log_dir(app),
             ITEM_QUIT => crate::commands::shutdown_and_exit(app),
             _ => {}
         })
@@ -163,6 +171,19 @@ pub fn show_main(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// 重启核心。和暂停同样会阻塞（等子进程退出），所以同样放进独立线程，不卡住事件循环。
+fn restart_core(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = crate::commands::restart(&app) {
+            if let Some(sink) = app.state::<crate::supervisor::CoreState>().sink() {
+                sink.line("app", &format!("restart_core failed: {error}"));
+            }
+            crate::commands::sync_tray(&app);
+        }
+    });
 }
 
 fn toggle_pause(app: &AppHandle) {

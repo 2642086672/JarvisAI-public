@@ -111,13 +111,27 @@ pub fn resolve_spec() -> Result<CoreSpec, CoreError> {
     if !env.iter().any(|(key, _)| key == "PYTHONUNBUFFERED") {
         env.push(("PYTHONUNBUFFERED".into(), "1".into()));
     }
+    // Windows 控制台/管道默认是 GBK 代码页：不强制 UTF-8，中文日志与路径会乱码，
+    // 严重时直接抛 UnicodeEncodeError 让核心崩在启动阶段。
+    for (key, value) in utf8_env() {
+        if !env.iter().any(|(existing, _)| existing == key) {
+            env.push((key.into(), value.into()));
+        }
+    }
+    let (program, mut interpreter_args) = resolve_python(&daemon_dir, program);
+    interpreter_args.extend(["-m".into(), "app".into()]);
     Ok(CoreSpec {
         program,
-        args: vec!["-m".into(), "app".into()],
+        args: interpreter_args,
         workdir: daemon_dir,
         port,
         env,
     })
+}
+
+/// 子进程必须使用 UTF-8 的环境变量。所有平台都无害，Windows 上是必需的。
+fn utf8_env() -> [(&'static str, &'static str); 2] {
+    [("PYTHONUTF8", "1"), ("PYTHONIOENCODING", "utf-8")]
 }
 
 fn port_from_env() -> u16 {
@@ -182,9 +196,10 @@ fn daemon_dir() -> Result<PathBuf, CoreError> {
     }
 
     if let Some(dir) = exe_dir() {
-        let bundled = dot_normalize(&dir.join("..").join("Resources").join("daemon"));
-        if bundled.join("app").join("__main__.py").is_file() {
-            return Ok(bundled);
+        for bundled in bundled_daemon_candidates(&dir) {
+            if bundled.join("app").join("__main__.py").is_file() {
+                return Ok(bundled);
+            }
         }
     }
 
@@ -209,6 +224,22 @@ fn daemon_dir() -> Result<PathBuf, CoreError> {
     ))
 }
 
+/// 打包态下 `daemon/` 可能出现的位置，按优先级排列。
+///
+/// - macOS `.app`：`Contents/MacOS/<exe>` → `../Resources/daemon`；
+/// - Windows NSIS：资源装在安装目录里，与 `jarvis-desktop.exe` 同级
+///   （`daemon`），部分打包配置会多一层 `resources`。
+///
+/// 单独抽成纯函数：它不碰文件系统，所以可以在任何平台上断言布局约定。
+fn bundled_daemon_candidates(exe_dir: &Path) -> Vec<PathBuf> {
+    vec![
+        dot_normalize(&exe_dir.join("..").join("Resources").join("daemon")),
+        exe_dir.join("daemon"),
+        exe_dir.join("resources").join("daemon"),
+        exe_dir.join("Resources").join("daemon"),
+    ]
+}
+
 /// 逐段消掉 `..`，不碰文件系统。`canonicalize` 在 Windows 上会加 `\\?\` 前缀，
 /// 那个前缀传到 Python 的 `sys.path` 里会出问题。
 fn dot_normalize(path: &Path) -> PathBuf {
@@ -225,11 +256,71 @@ fn dot_normalize(path: &Path) -> PathBuf {
     out
 }
 
+/// 在 `PATH` 里找可执行文件。只在 Windows 的 Python 探测里用到，但逻辑本身与平台
+/// 无关，所以不加 `cfg`，也方便在任何平台上单测。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn find_on_path(names: &[&str], skip: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let raw = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&raw) {
+        for name in names {
+            let candidate = dir.join(name);
+            if candidate.is_file() && !skip(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// Microsoft Store 的 `python.exe` 只是个指向商店的占位符（在 `WindowsApps` 下），
+/// 真去执行会弹出商店页面而不是跑 Python。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_windows_store_stub(path: &Path) -> bool {
+    path.to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase()
+        .contains("/microsoft/windowsapps/")
+}
+
+/// 在 [`python_for`] 的结果之上补 Windows 的最后一道兜底：没有 venv、`PATH` 里也
+/// 没有真 `python.exe` 时，改用 Python Launcher（`py -3`）。其余平台原样返回。
+fn resolve_python(_daemon_dir: &Path, program: PathBuf) -> (PathBuf, Vec<String>) {
+    #[cfg(windows)]
+    {
+        // 只有「交给 PATH 的裸 `python`」才需要兜底；显式路径（环境变量 / 内置 / venv）
+        // 都已经是确定的文件。
+        if program == Path::new("python") {
+            if let Some(found) = find_on_path(&["python.exe"], is_windows_store_stub) {
+                return (found, Vec::new());
+            }
+            if let Some(launcher) = find_on_path(&["py.exe"], |_| false) {
+                return (launcher, vec!["-3".into()]);
+            }
+        }
+    }
+    (program, Vec::new())
+}
+
+/// Python 解释器的查找顺序（Windows 与规范 §3.2 一致）：
+///
+/// 1. `JARVIS_DESKTOP_PYTHON`；
+/// 2. 应用内置的便携 Python（`<resources>/python/python.exe`，与 `daemon` 同级）；
+/// 3. 开发态 `daemon/.venv`；
+/// 4. 系统 `python` / `py -3`（见 [`resolve_python`]）。
 fn python_for(daemon_dir: &Path) -> PathBuf {
     if let Ok(raw) = std::env::var("JARVIS_DESKTOP_PYTHON") {
         let candidate = PathBuf::from(raw);
         if candidate.is_file() {
             return candidate;
+        }
+    }
+    #[cfg(windows)]
+    if let Some(embedded) = daemon_dir
+        .parent()
+        .map(|parent| parent.join("python").join("python.exe"))
+    {
+        if embedded.is_file() {
+            return embedded;
         }
     }
     #[cfg(windows)]
@@ -585,6 +676,41 @@ mod tests {
         // 1 号端口在本机上不可能有我们的服务；探测必须干净地返回 false
         // 而不是 panic 或永久阻塞。
         assert!(!probe_health(1));
+    }
+
+    #[test]
+    fn windows_bundle_layout_is_probed_next_to_the_executable() {
+        let exe = Path::new("/install/Jarvis Desktop");
+        let candidates = bundled_daemon_candidates(exe);
+        assert!(candidates.contains(&exe.join("daemon")));
+        assert!(candidates.contains(&exe.join("resources").join("daemon")));
+        // macOS 布局仍然排在最前面，Windows 改动不能改变 Mac 的探测顺序。
+        assert_eq!(
+            candidates[0],
+            PathBuf::from("/install/Resources/daemon")
+        );
+    }
+
+    #[test]
+    fn the_child_is_forced_into_utf8() {
+        let env = utf8_env();
+        assert!(env.contains(&("PYTHONUTF8", "1")));
+        assert!(env.contains(&("PYTHONIOENCODING", "utf-8")));
+    }
+
+    #[test]
+    fn the_windows_store_python_stub_is_recognised() {
+        assert!(is_windows_store_stub(Path::new(
+            r"C:\Users\someone\AppData\Local\Microsoft\WindowsApps\python.exe"
+        )));
+        assert!(!is_windows_store_stub(Path::new(
+            r"C:\Python312\python.exe"
+        )));
+    }
+
+    #[test]
+    fn a_missing_path_entry_yields_none_instead_of_panicking() {
+        assert!(find_on_path(&["definitely-not-a-real-binary-xyz"], |_| false).is_none());
     }
 
     #[test]
