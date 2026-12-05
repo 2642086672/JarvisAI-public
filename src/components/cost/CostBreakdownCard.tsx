@@ -41,6 +41,10 @@ export function CostBreakdownCard({
   testID,
 }: CostBreakdownCardProps) {
   const theme = useColorTheme();
+  const totalAmount = rows.reduce(
+    (sum, row) => sum + Math.max(0, row.cny ?? row.usd ?? 0),
+    0,
+  );
 
   return (
     <Card style={styles.card} testID={testID}>
@@ -58,47 +62,73 @@ export function CostBreakdownCard({
           {emptyText}
         </Text>
       ) : (
-        rows.map((row, index) => (
-          <View
-            key={row.key}
-            style={[
-              styles.row,
-              index > 0
-                ? {
-                    borderTopColor: theme.colors.separator,
-                    borderTopWidth: StyleSheet.hairlineWidth,
-                  }
-                : null,
-            ]}
-          >
-            <View style={styles.rowText}>
-              <Text
-                ellipsizeMode="tail"
-                numberOfLines={1}
-                style={[styles.name, { color: theme.colors.text }]}
-              >
-                {row.name}
-              </Text>
-              {row.meta !== undefined ? (
-                <Text
-                  ellipsizeMode="tail"
-                  numberOfLines={1}
-                  style={[styles.rowMeta, { color: theme.colors.textTertiary }]}
+        rows.map((row, index) => {
+          const val = Math.max(0, row.cny ?? row.usd ?? 0);
+          const ratio = totalAmount > 0 ? Math.min(1, val / totalAmount) : 0;
+          const pct = Math.round(ratio * 100);
+          return (
+            <View
+              key={row.key}
+              style={[
+                styles.rowWrap,
+                index > 0
+                  ? {
+                      borderTopColor: theme.colors.separator,
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                    }
+                  : null,
+              ]}
+            >
+              <View style={styles.row}>
+                <View style={styles.rowText}>
+                  <Text
+                    ellipsizeMode="tail"
+                    numberOfLines={1}
+                    style={[styles.name, { color: theme.colors.text }]}
+                  >
+                    {row.name}
+                  </Text>
+                  {row.meta !== undefined ? (
+                    <Text
+                      ellipsizeMode="tail"
+                      numberOfLines={1}
+                      style={[styles.rowMeta, { color: theme.colors.textTertiary }]}
+                    >
+                      {row.meta}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={styles.amounts}>
+                  <Text style={[styles.usd, { color: theme.colors.text }]}>
+                    {formatUsdAmount(row.usd)}
+                  </Text>
+                  <Text style={[styles.cny, { color: theme.colors.textSecondary }]}>
+                    {formatCnyFromYuan(row.cny)}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.ratioRow}>
+                <View
+                  style={[styles.ratioTrack, { backgroundColor: theme.colors.bgSecondary }]}
+                  testID={`breakdown-bar-${row.key}`}
                 >
-                  {row.meta}
+                  <View
+                    style={[
+                      styles.ratioFill,
+                      {
+                        width: `${pct}%`,
+                        backgroundColor: theme.colors.accent,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={[styles.ratioPct, { color: theme.colors.textTertiary }]}>
+                  {pct}%
                 </Text>
-              ) : null}
+              </View>
             </View>
-            <View style={styles.amounts}>
-              <Text style={[styles.usd, { color: theme.colors.text }]}>
-                {formatUsdAmount(row.usd)}
-              </Text>
-              <Text style={[styles.cny, { color: theme.colors.textSecondary }]}>
-                {formatCnyFromYuan(row.cny)}
-              </Text>
-            </View>
-          </View>
-        ))
+          );
+        })
       )}
 
       {footer !== undefined ? (
@@ -128,12 +158,35 @@ const styles = StyleSheet.create({
     ...typography.subheadline,
     paddingVertical: spacing.xs,
   },
+  rowWrap: {
+    gap: 6,
+    paddingVertical: spacing.sm,
+  },
   row: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: spacing.md,
-    minHeight: 44,
-    paddingVertical: spacing.sm,
+    minHeight: 36,
+  },
+  ratioRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  ratioTrack: {
+    borderRadius: 3,
+    flex: 1,
+    height: 5,
+    overflow: 'hidden',
+  },
+  ratioFill: {
+    borderRadius: 3,
+    height: '100%',
+  },
+  ratioPct: {
+    ...typography.caption,
+    minWidth: 32,
+    textAlign: 'right',
   },
   rowText: {
     flexShrink: 1,

@@ -76,6 +76,42 @@ export interface JaiApprovalRequest {
 
 export type JaiApprovalDecision = 'approve' | 'reject';
 
+export interface JaiVisualTrendPoint {
+  date: string;
+  label: string;
+  costLabel: string;
+  tokens: number;
+  value: number;
+}
+
+export interface JaiCostBreakdownVisualData {
+  type: 'cost_breakdown';
+  title: string;
+  mobile: {
+    requests: number;
+    costCny: string;
+    costCnyNumber: number;
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    budgetRatio: number | null;
+    budgetUsedLabel?: string;
+    budgetTotalLabel?: string;
+  };
+  desktop: {
+    connected: boolean;
+    todayUsd: number;
+    monthUsd: number;
+    inputTokens: number;
+    outputTokens: number;
+    cacheTokens: number;
+    totalTokens: number;
+  };
+  dailyTrend: JaiVisualTrendPoint[];
+}
+
+export type JaiVisualData = JaiCostBreakdownVisualData;
+
 export interface JaiExecutionTrace {
   intent: IntentCategory;
   intentSource: 'rule' | 'fast_model' | 'fallback';
@@ -89,6 +125,7 @@ export interface JaiExecutionTrace {
   totalDurationMs: number;
   degradedToDirectChat?: boolean;
   aborted?: boolean;
+  visualData?: JaiVisualData | null;
 }
 
 export interface JaiCompletionRequest {

@@ -535,8 +535,26 @@ describe('JAI Orchestrator & ChatEngine integration', () => {
   it('routes "我用了多少 token 今天" end-to-end through cost_summary and emits JaiExecutionTrace', async () => {
     const costExec = jest.fn<
       (args: Record<string, unknown>, context: ToolExecutionContext) => Promise<ToolExecutionResult>
-    >(async (args) => ({
-      content: `统计范围：${String(args.range)}\n请求数：3 次\nToken：输入 1200 / 输出 450`,
+    >(async () => ({
+      content: JSON.stringify({
+        dataSource: 'Jarvis 真实本地 SQLite 账本与桌面端 CC Switch 统计',
+        mobile: {
+          requests: 3,
+          costCny: '¥0.01',
+          inputTokens: 1200,
+          outputTokens: 450,
+          totalTokens: 1650,
+          devBudget: null,
+        },
+        desktop_cc_switch: {
+          connected: true,
+          todayUsd: 0.42,
+          monthUsd: 3.15,
+          inputTokens: 5000,
+          outputTokens: 2000,
+          totalTokens: 7000,
+        },
+      }),
       summary: '3 次请求 · ¥0.01',
     }));
     const registry = new JaiToolRegistry().register({
@@ -594,5 +612,8 @@ describe('JAI Orchestrator & ChatEngine integration', () => {
     expect(result.trace.intentSource).toBe('rule');
     expect(result.trace.steps).toHaveLength(1);
     expect(result.trace.steps[0]?.status).toBe('succeeded');
+    expect(result.trace.visualData?.type).toBe('cost_breakdown');
+    expect(result.trace.visualData?.mobile.totalTokens).toBe(1650);
+    expect(result.trace.visualData?.desktop.connected).toBe(true);
   });
 });

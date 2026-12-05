@@ -185,6 +185,70 @@ function Block({
           </ScrollView>
         </View>
       );
+    case 'table':
+      return (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={[styles.tableWrap, { borderColor }]}
+          testID="markdown-table"
+        >
+          <View>
+            <View
+              style={[
+                styles.tableRow,
+                styles.tableHeaderRow,
+                { backgroundColor: codeBackground, borderBottomColor: borderColor },
+              ]}
+            >
+              {block.headers.map((cell, colIndex) => (
+                <View
+                  key={`th-${colIndex}`}
+                  style={[
+                    styles.tableCell,
+                    colIndex > 0 ? { borderLeftColor: borderColor, borderLeftWidth: StyleSheet.hairlineWidth } : null,
+                  ]}
+                >
+                  <InlineText
+                    boldWeight="700"
+                    codeBackground={codeBackground}
+                    codeColor={codeColor}
+                    color={textColor}
+                    segments={cell}
+                  />
+                </View>
+              ))}
+            </View>
+            {block.rows.map((row, rowIndex) => (
+              <View
+                key={`tr-${rowIndex}`}
+                style={[
+                  styles.tableRow,
+                  { borderTopColor: borderColor, borderTopWidth: StyleSheet.hairlineWidth },
+                ]}
+              >
+                {row.map((cell, colIndex) => (
+                  <View
+                    key={`td-${rowIndex}-${colIndex}`}
+                    style={[
+                      styles.tableCell,
+                      colIndex > 0 ? { borderLeftColor: borderColor, borderLeftWidth: StyleSheet.hairlineWidth } : null,
+                    ]}
+                  >
+                    <InlineText
+                      boldWeight="600"
+                      codeBackground={codeBackground}
+                      codeColor={codeColor}
+                      color={textColor}
+                      segments={cell}
+                    />
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+      );
     default:
       return null;
   }
@@ -279,5 +343,22 @@ const styles = StyleSheet.create({
     fontFamily: MONOSPACE_FONT,
     fontSize: 13,
     lineHeight: 20,
+  },
+  tableWrap: {
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexGrow: 0,
+  },
+  tableRow: {
+    flexDirection: 'row',
+  },
+  tableHeaderRow: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  tableCell: {
+    minWidth: 88,
+    maxWidth: 200,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
   },
 });

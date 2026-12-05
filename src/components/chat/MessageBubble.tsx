@@ -6,6 +6,7 @@ import type { ToolCallTrace } from '@/types/tools';
 import type { JaiExecutionTrace } from '@/services/jai/types';
 import { formatClock } from '@/utils/format';
 import { JaiPlanTraceCard } from '@/components/JaiPlanTraceCard';
+import { JaiVisualChartCard } from '@/components/JaiVisualChartCard';
 import { MarkdownText } from './MarkdownText';
 import { ToolCallTraceBar } from './ToolCallTraceBar';
 
@@ -68,6 +69,9 @@ export function MessageBubble({
           onReject={onRejectJai}
           trace={jaiTrace}
         />
+      ) : null}
+      {!isUser && jaiTrace?.visualData !== undefined && jaiTrace.visualData !== null ? (
+        <JaiVisualChartCard data={jaiTrace.visualData} />
       ) : null}
       {!isUser && toolTraces !== undefined && toolTraces.length > 0 ? (
         <ToolCallTraceBar traces={toolTraces} />

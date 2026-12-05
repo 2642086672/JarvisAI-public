@@ -76,6 +76,7 @@ export function CostTrendCard({
   const theme = useColorTheme();
   const [draftStart, setDraftStart] = useState(customStartDate);
   const [draftEnd, setDraftEnd] = useState(customEndDate);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const maxCost = useMemo(
     () => points.reduce((max, item) => Math.max(max, item.costMicroCny), 0),
     [points],
@@ -99,35 +100,46 @@ export function CostTrendCard({
         : `近 ${mode} 天`;
   const empty = points.length === 0 || maxCost <= 0;
   const compact = points.length <= MAX_BAR_COUNT;
+  const selectedPoint =
+    selectedKey === null ? null : (points.find((pt) => pt.key === selectedKey) ?? null);
 
   const bars = points.map((item) => {
     const ratio = maxCost > 0 ? item.costMicroCny / maxCost : 0;
+    const isSelected = selectedKey === item.key;
     return (
-      <View
+      <Pressable
         accessibilityLabel={`${item.key} 成本 ${formatMicroCny(
           item.costMicroCny,
         )}`}
+        accessibilityRole="button"
         key={item.key}
+        onPress={() => setSelectedKey((prev) => (prev === item.key ? null : item.key))}
         style={[styles.column, compact ? styles.columnFlex : styles.columnFixed]}
+        testID={`${testID}-bar-${item.key}`}
       >
         <View style={styles.track}>
           <View
             style={[
               styles.bar,
               {
-                backgroundColor: theme.colors.brandStart,
+                backgroundColor: isSelected ? theme.colors.accent : theme.colors.brandStart,
                 height: Math.max(4, Math.round(BAR_TRACK_HEIGHT * ratio)),
-                opacity: item.costMicroCny > 0 ? 1 : 0.35,
+                opacity: isSelected ? 1 : item.costMicroCny > 0 ? 0.85 : 0.35,
               },
             ]}
           />
         </View>
         {compact ? (
-          <Text style={[styles.axisLabel, { color: theme.colors.textTertiary }]}>
+          <Text
+            style={[
+              styles.axisLabel,
+              { color: isSelected ? theme.colors.accent : theme.colors.textTertiary },
+            ]}
+          >
             {item.label}
           </Text>
         ) : null}
-      </View>
+      </Pressable>
     );
   });
 
@@ -214,7 +226,21 @@ export function CostTrendCard({
           <Text style={[styles.emptyTitle, { color: theme.colors.textSecondary }]}>
             暂无数据
           </Text>
-          <Text style={[styles.hint, { color: theme.colors.textTertiary }]}>
+          {selectedPoint !== null ? (
+        <View
+          style={[styles.selectedDetail, { backgroundColor: theme.colors.controlBg }]}
+          testID={`${testID}-selected-detail`}
+        >
+          <Text style={[styles.selectedDetailText, { color: theme.colors.text }]}>
+            {selectedPoint.key} · {formatMicroCny(selectedPoint.costMicroCny)}
+            {selectedPoint.tokens !== undefined
+              ? ` · ${formatTokenCount(selectedPoint.tokens)} tok`
+              : ''}
+          </Text>
+        </View>
+      ) : null}
+
+      <Text style={[styles.hint, { color: theme.colors.textTertiary }]}>
             {emptyDescription ?? `近 ${mode} 天没有按日流水，暂不绘制趋势。`}
           </Text>
         </>
@@ -243,6 +269,20 @@ export function CostTrendCard({
           </View>
         </>
       )}
+
+      {selectedPoint !== null ? (
+        <View
+          style={[styles.selectedDetail, { backgroundColor: theme.colors.controlBg }]}
+          testID={`${testID}-selected-detail`}
+        >
+          <Text style={[styles.selectedDetailText, { color: theme.colors.text }]}>
+            {selectedPoint.key} · {formatMicroCny(selectedPoint.costMicroCny)}
+            {selectedPoint.tokens !== undefined
+              ? ` · ${formatTokenCount(selectedPoint.tokens)} tok`
+              : ''}
+          </Text>
+        </View>
+      ) : null}
 
       <Text style={[styles.hint, { color: theme.colors.textTertiary }]}>
         {footer ??
@@ -348,6 +388,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   applyBtnText: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  selectedDetail: {
+    borderRadius: radii.small,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+  },
+  selectedDetailText: {
     ...typography.caption,
     fontWeight: '600',
   },

@@ -37,13 +37,37 @@ export type MarkdownBlock =
       language: string | null;
       code: string;
       key: string;
+    }
+  | {
+      type: 'table';
+      headers: InlineSegment[][];
+      rows: InlineSegment[][][];
+      key: string;
     };
 
 const BULLET_PATTERN = /^[-*]\s+(.*)$/;
 const ORDERED_PATTERN = /^(\d+)[.)]\s+(.*)$/;
 const HEADING_PATTERN = /^(#{1,3})\s+(.*)$/;
 const QUOTE_PATTERN = /^>\s?(.*)$/;
+const TABLE_SEPARATOR_PATTERN =
+  /^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?:\s*:?-{2,}:?\s*)?\|?\s*$/;
 const INLINE_PATTERN = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim();
+  const stripped = trimmed.replace(/^\|/, '').replace(/\|$/, '');
+  return stripped.split('|').map((cell) => cell.trim());
+}
+
+function isTableStart(lines: readonly string[], index: number): boolean {
+  const current = lines[index] ?? '';
+  const next = lines[index + 1] ?? '';
+  return (
+    current.includes('|') &&
+    index + 1 < lines.length &&
+    TABLE_SEPARATOR_PATTERN.test(next)
+  );
+}
 
 function parseInline(source: string): InlineSegment[] {
   const segments: InlineSegment[] = [];
@@ -184,9 +208,41 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
       continue;
     }
 
+    if (isTableStart(lines, index)) {
+      const headerCells = splitTableRow(line);
+      const colCount = headerCells.length;
+      const headers = headerCells.map((cell) => parseInline(cell));
+      const rows: InlineSegment[][][] = [];
+      index += 2; // 跳过表头与分隔行
+      while (index < lines.length) {
+        const rowLine = lines[index] ?? '';
+        if (rowLine.trim().length === 0 || !rowLine.includes('|')) {
+          break;
+        }
+        const cells = splitTableRow(rowLine);
+        const normalized: InlineSegment[][] = [];
+        for (let col = 0; col < colCount; col += 1) {
+          normalized.push(parseInline(cells[col] ?? ''));
+        }
+        rows.push(normalized);
+        index += 1;
+      }
+      blocks.push({
+        type: 'table',
+        headers,
+        rows,
+        key: `table-${blocks.length}`,
+      });
+      continue;
+    }
+
     const paragraphLines: string[] = [line];
     index += 1;
-    while (index < lines.length && !isSpecialLine(lines[index] ?? '')) {
+    while (
+      index < lines.length &&
+      !isSpecialLine(lines[index] ?? '') &&
+      !isTableStart(lines, index)
+    ) {
       paragraphLines.push(lines[index] ?? '');
       index += 1;
     }
@@ -249,6 +305,14 @@ function blockToMarkdown(block: MarkdownBlock): string {
       return `> ${inlineToMarkdown(block.inline)}\n\n`;
     case 'code':
       return `\`\`\`${block.language ?? ''}\n${block.code}\n\`\`\`\n\n`;
+    case 'table': {
+      const head = `| ${block.headers.map((h) => inlineToMarkdown(h)).join(' | ')} |`;
+      const sep = `| ${block.headers.map(() => '---').join(' | ')} |`;
+      const body = block.rows
+        .map((row) => `| ${row.map((cell) => inlineToMarkdown(cell)).join(' | ')} |`)
+        .join('\n');
+      return `${[head, sep, body].filter((s) => s.length > 0).join('\n')}\n\n`;
+    }
   }
 }
 

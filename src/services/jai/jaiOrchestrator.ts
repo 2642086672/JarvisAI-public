@@ -1,6 +1,7 @@
 import type { UsageStats } from '@/services/providers/openAICompatibleAdapter';
 import type { ChatMessage } from '@/types/chat';
 import type { Persona } from '@/types/persona';
+import { useCcSwitchCostStore } from '@/stores/ccSwitchCostStore';
 import { ToolExecutionError } from '@/types/tools';
 import { redact } from '@/utils/redact';
 import { assembleJaiContext } from './contextAssembler';
@@ -17,8 +18,10 @@ import {
   type JaiApprovalDecision,
   type JaiApprovalRequest,
   type JaiCompletionFn,
+  type JaiCostBreakdownVisualData,
   type JaiExecutionTrace,
   type JaiPlanStep,
+  type JaiVisualTrendPoint,
 } from './types';
 import { verifyStepOutcome } from './verifier';
 
@@ -78,7 +81,101 @@ function cloneTrace(trace: JaiExecutionTrace): JaiExecutionTrace {
     modelTierUsed: { ...trace.modelTierUsed },
     steps: trace.steps.map((step) => ({ ...step, args: { ...step.args } })),
     pendingApproval: trace.pendingApproval ? { ...trace.pendingApproval } : null,
+    ...(trace.visualData === undefined
+      ? {}
+      : { visualData: trace.visualData }),
   };
+}
+
+function parseCostCnyNumber(label: string): number {
+  const num = Number.parseFloat(label.replace(/[^\d.-]/g, ''));
+  return Number.isFinite(num) ? num : 0;
+}
+
+function extractCostVisualData(toolOutput: string): JaiCostBreakdownVisualData | null {
+  try {
+    const inner = toolOutput
+      .replace(/^<web-tool-result\b[^>]*>\n?/i, '')
+      .replace(/\n?<\/web-tool-result>$/i, '')
+      .trim();
+    const parsed = JSON.parse(inner) as {
+      mobile?: {
+        requests?: number;
+        costCny?: string;
+        inputTokens?: number;
+        outputTokens?: number;
+        totalTokens?: number;
+        devBudget?: { used?: string; total?: string } | null;
+      };
+      desktop_cc_switch?: {
+        connected?: boolean;
+        todayUsd?: number;
+        monthUsd?: number;
+        inputTokens?: number;
+        outputTokens?: number;
+        totalTokens?: number;
+      };
+    };
+    if (parsed.mobile === undefined) {
+      return null;
+    }
+
+    const mCostLabel = typeof parsed.mobile.costCny === 'string' ? parsed.mobile.costCny : '¥0.00';
+    const mUsedLabel = parsed.mobile.devBudget?.used;
+    const mTotalLabel = parsed.mobile.devBudget?.total;
+    const mUsedNum = mUsedLabel ? parseCostCnyNumber(mUsedLabel) : 0;
+    const mTotalNum = mTotalLabel ? parseCostCnyNumber(mTotalLabel) : 0;
+    const budgetRatio = mTotalNum > 0 ? Math.min(1, Math.max(0, mUsedNum / mTotalNum)) : null;
+
+    const dInput = parsed.desktop_cc_switch?.inputTokens ?? 0;
+    const dOutput = parsed.desktop_cc_switch?.outputTokens ?? 0;
+    const dTotal = parsed.desktop_cc_switch?.totalTokens ?? dInput + dOutput;
+    const dCache = Math.max(0, dTotal - dInput - dOutput);
+
+    let dailyTrend: JaiVisualTrendPoint[] = [];
+    try {
+      const ccSummary = useCcSwitchCostStore.getState().summary;
+      if (ccSummary !== null && ccSummary.dailyTrend.length > 0) {
+        dailyTrend = ccSummary.dailyTrend.slice(-7).map((pt) => ({
+          date: pt.date,
+          label: pt.date.slice(5),
+          costLabel: `$${pt.totalCostUsd.toFixed(2)}`,
+          tokens: pt.totalTokens ?? (pt.inputTokens ?? 0) + (pt.outputTokens ?? 0),
+          value: pt.totalTokens ?? Math.round(pt.totalCostUsd * 10000),
+        }));
+      }
+    } catch {
+      dailyTrend = [];
+    }
+
+    return {
+      type: 'cost_breakdown',
+      title: '双端用量与成本概览',
+      mobile: {
+        requests: parsed.mobile.requests ?? 0,
+        costCny: mCostLabel,
+        costCnyNumber: parseCostCnyNumber(mCostLabel),
+        inputTokens: parsed.mobile.inputTokens ?? 0,
+        outputTokens: parsed.mobile.outputTokens ?? 0,
+        totalTokens: parsed.mobile.totalTokens ?? 0,
+        budgetRatio,
+        ...(mUsedLabel === undefined ? {} : { budgetUsedLabel: mUsedLabel }),
+        ...(mTotalLabel === undefined ? {} : { budgetTotalLabel: mTotalLabel }),
+      },
+      desktop: {
+        connected: parsed.desktop_cc_switch?.connected === true,
+        todayUsd: parsed.desktop_cc_switch?.todayUsd ?? 0,
+        monthUsd: parsed.desktop_cc_switch?.monthUsd ?? 0,
+        inputTokens: dInput,
+        outputTokens: dOutput,
+        cacheTokens: dCache,
+        totalTokens: dTotal,
+      },
+      dailyTrend,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function buildTraceSummary(steps: readonly JaiPlanStep[], aborted: boolean): string {
@@ -329,6 +426,12 @@ export class JaiOrchestrator {
           step.summary = toolSummary ?? '已完成';
           step.outputPreview = redact(toolOutput.slice(0, 180));
           stepFindings.push(`步骤「${step.title}」(${step.toolName}) 成功：\n${toolOutput}`);
+          if (step.toolName === 'cost_summary') {
+            const visual = extractCostVisualData(toolOutput);
+            if (visual !== null) {
+              trace.visualData = visual;
+            }
+          }
           stepPassed = true;
           break;
         }
