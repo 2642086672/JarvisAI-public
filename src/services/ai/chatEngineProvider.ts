@@ -2,6 +2,11 @@ import type { ChatEngine } from './chatEngine';
 import type { JailbreakProfile } from '@/types/jailbreak';
 import { DEFAULT_JAILBREAK_PROFILE } from '@/types/jailbreak';
 import { normalizeJailbreakProfile } from './jailbreakSettings';
+import {
+  DEFAULT_JAI_SETTINGS,
+  normalizeJaiSettings,
+  type JaiSettings,
+} from '@/services/jai/types';
 
 let engine: ChatEngine | null = null;
 let initialization: Promise<ChatEngine> | null = null;
@@ -43,6 +48,8 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       { resolvePcBridgeConnection },
       { createUnifiedChatMemoryProvider },
       { initializeUnifiedMemory },
+      { createDefaultJaiToolRegistry },
+      { RemoteAgentClient },
     ] = await Promise.all([
       import('@/services/repositories/providerRepositoryProvider'),
       import('@/services/repositories/personaRepositoryProvider'),
@@ -56,6 +63,8 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       import('@/services/tools/pcBridgeStatusTool'),
       import('@/services/memory/unifiedChatMemoryProvider'),
       import('@/services/memory/memoryRuntime'),
+      import('@/services/jai/toolRegistry'),
+      import('@/services/bridge/remoteAgentClient'),
     ]);
 
     const [providerRepo, personaRepo, keyStore, budget, streamFetch] =
@@ -89,6 +98,45 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       },
     });
 
+    const legacyToolRegistry = createDefaultToolRegistry({
+      providerRepo,
+      keyStore,
+      fetchImpl: streamFetch,
+      pcBridge,
+    });
+
+    const jaiToolRegistry = createDefaultJaiToolRegistry({
+      legacyToolRegistry,
+      getUnifiedJmeService: async () => {
+        try {
+          const runtime = await initializeUnifiedMemory();
+          return runtime.service;
+        } catch {
+          return null;
+        }
+      },
+      dispatchRemoteAgent: async (args) => {
+        const { getDesktopLinkStore } = await import('@/services/security/apiKeyStore');
+        const store = await getDesktopLinkStore();
+        const link = await store.readLink();
+        if (link === null) {
+          throw new Error('尚未配对电脑端，无法派发远程任务。');
+        }
+        const client = new RemoteAgentClient({ link, fetchImpl: streamFetch });
+        const msgRes = await client.sendMessage(args.projectId, {
+          message: args.message,
+          ...(args.sessionId === undefined ? {} : { sessionId: args.sessionId }),
+        });
+        const runRes = await client.runSession(msgRes.session_id, {
+          requireApproval: true,
+        });
+        return {
+          content: `已派发远程任务（项目: ${args.projectId}，会话: ${runRes.session_id}，运行 ID: ${runRes.run.run_id}，状态: ${runRes.run.status}）。`,
+          summary: `已派发 · ${runRes.run.status}`,
+        };
+      },
+    });
+
     engine = new RealChatEngine({
       providerRepo,
       keyStore,
@@ -98,16 +146,14 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
       // JB-01：每轮请求前读一次破甲配置。设置页改动写入 SQLite 后，
       // 下一轮对话即刻生效，无需重启引擎或应用。
       jailbreakProvider: () => readJailbreakFromRepo(providerRepo),
+      // JAI-01：智能中枢开关与统一工具注册表。
+      jaiProvider: () => readJaiSettingsFromRepo(providerRepo),
+      jaiToolRegistry,
       // V2-UNIFIED：统一记忆检索入口；服务内部已将任何失败降级为 null。
       memoryProvider: unifiedMemory,
       // AGENT-TOOLS-01：默认工具集；只有联网开关开启时才会下发 tools。
       // 复用 expo/fetch（支持真正的 3xx 与 ReadableStream），测试环境自动回退全局 fetch。
-      toolRegistry: createDefaultToolRegistry({
-        providerRepo,
-        keyStore,
-        fetchImpl: streamFetch,
-        pcBridge,
-      }),
+      toolRegistry: legacyToolRegistry,
     });
     return engine;
   })();
@@ -134,6 +180,19 @@ async function readJailbreakFromRepo(providerRepo: {
     return normalizeJailbreakProfile(await providerRepo.getJailbreakProfile());
   } catch {
     return { ...DEFAULT_JAILBREAK_PROFILE };
+  }
+}
+
+async function readJaiSettingsFromRepo(providerRepo: {
+  getJaiSettings?: () => Promise<JaiSettings>;
+}): Promise<JaiSettings> {
+  try {
+    if (providerRepo.getJaiSettings === undefined) {
+      return { ...DEFAULT_JAI_SETTINGS };
+    }
+    return normalizeJaiSettings(await providerRepo.getJaiSettings());
+  } catch {
+    return { ...DEFAULT_JAI_SETTINGS };
   }
 }
 

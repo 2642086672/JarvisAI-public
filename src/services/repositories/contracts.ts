@@ -19,6 +19,7 @@ import type {
   ProviderUpdateInput,
 } from '@/types/provider';
 import type { JailbreakProfile } from '@/types/jailbreak';
+import type { JaiSettings } from '@/services/jai/types';
 import type { JmeSettings } from '@/types/jme';
 import type { WebSearchSettings } from '@/services/tools/webSearchSettings';
 import type { PcBridgeConfig } from '@/types/bridge';
@@ -205,4 +206,8 @@ export interface ProviderRepository {
   /** 桌面端双向模型同步元数据（版本、最近同步时间、软删除 tombstone）。 */
   getModelSyncState?(): Promise<string | null>;
   setModelSyncState?(value: string): Promise<void>;
+
+  /** JAI-01：智能中枢配置（app_settings 键 ai.jai，JSON）。 */
+  getJaiSettings?(): Promise<JaiSettings>;
+  setJaiSettings?(settings: JaiSettings): Promise<void>;
 }

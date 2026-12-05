@@ -33,6 +33,12 @@ import {
   JAILBREAK_SETTINGS_KEY,
   normalizeJailbreakProfile,
 } from '@/services/ai/jailbreakSettings';
+import {
+  DEFAULT_JAI_SETTINGS,
+  JAI_SETTINGS_KEY,
+  normalizeJaiSettings,
+  type JaiSettings,
+} from '@/services/jai/types';
 
 type ProviderRow = {
   id: string;
@@ -905,6 +911,26 @@ export class SqliteProviderRepository implements ProviderRepository {
 
   async setModelSyncState(value: string): Promise<void> {
     await this.writeSetting(MODEL_SYNC_STATE_KEY, value, 'json');
+  }
+
+  async getJaiSettings(): Promise<JaiSettings> {
+    const raw = await this.readSetting(JAI_SETTINGS_KEY);
+    if (raw === null || raw.trim().length === 0) {
+      return { ...DEFAULT_JAI_SETTINGS };
+    }
+    try {
+      return normalizeJaiSettings(JSON.parse(raw) as unknown);
+    } catch {
+      return { ...DEFAULT_JAI_SETTINGS };
+    }
+  }
+
+  async setJaiSettings(settings: JaiSettings): Promise<void> {
+    await this.writeSetting(
+      JAI_SETTINGS_KEY,
+      JSON.stringify(normalizeJaiSettings(settings)),
+      'json',
+    );
   }
 }
 

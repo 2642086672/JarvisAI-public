@@ -75,6 +75,8 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
     (state) => state.setWebSearchEnabled,
   );
   const toolTraces = useChatStore((state) => state.toolTraces);
+  const jaiTraces = useChatStore((state) => state.jaiTraces);
+  const resolveJaiApproval = useChatStore((state) => state.resolveJaiApproval);
   const lastChatError = useChatStore((state) => state.lastChatError);
   const clearChatError = useChatStore((state) => state.clearChatError);
   const memoryNotes = useChatStore((state) => state.memoryNotes);
@@ -516,11 +518,14 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
           </ScrollView>
         ) : (
           <ChatList
+            jaiTraces={jaiTraces}
             memoryNotes={memoryNotes}
             memoryUsage={showMemorySources === false ? undefined : memoryUsage}
             messages={messages}
+            onApproveJai={(requestId) => resolveJaiApproval(requestId, 'approve')}
             onLongPressMessage={handleMessageLongPress}
             onOpenMemory={() => router.push('/jme')}
+            onRejectJai={(requestId) => resolveJaiApproval(requestId, 'reject')}
             onRetryMessage={(message) => regenerateMessage(message.id)}
             toolTraces={toolTraces}
           />

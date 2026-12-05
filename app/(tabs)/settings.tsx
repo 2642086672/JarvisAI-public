@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Button, GroupedSection, Row, Screen, SegmentedControl } from '@/components/ui';
@@ -45,13 +45,20 @@ export default function SettingsScreen() {
 
   const themePreference = useSettingsStore((state) => state.themePreference);
   const setThemePreference = useSettingsStore((state) => state.setThemePreference);
+  const jaiEnabled = useSettingsStore((state) => state.jaiEnabled);
+  const setJaiEnabled = useSettingsStore((state) => state.setJaiEnabled);
+  const jaiFastModelRef = useSettingsStore((state) => state.jaiFastModelRef);
+  const setJaiFastModelRef = useSettingsStore((state) => state.setJaiFastModelRef);
   const jailbreakLevel = useJailbreakStore((state) => state.profile.level);
   const hydratePersonas = usePersonaStore((state) => state.hydrate);
   const hydrateProviders = useProviderStore((state) => state.hydrate);
+  const providers = useProviderStore((state) => state.providers);
+  const modelsByProvider = useProviderStore((state) => state.modelsByProvider);
   const activePersonaId = usePersonaStore((state) => state.activePersonaId);
   const personas = usePersonaStore((state) => state.personas);
   const jkgPhase = useJkgStore((state) => state.phase);
   const [webSearchOpen, setWebSearchOpen] = useState(false);
+  const [jaiModelPickerOpen, setJaiModelPickerOpen] = useState(false);
 
   useEffect(() => {
     void authHydrate();
@@ -61,6 +68,22 @@ export default function SettingsScreen() {
 
   const personaName =
     personas.find((persona) => persona.id === activePersonaId)?.name ?? null;
+
+  const fastModelOptions = providers
+    .filter((provider) => provider.enabled)
+    .flatMap((provider) =>
+      (modelsByProvider[provider.id] ?? [])
+        .filter((model) => model.enabled)
+        .map((model) => ({
+          id: model.id,
+          label: `${provider.name} · ${model.displayName}`,
+        })),
+    );
+  const fastModelLabel =
+    jaiFastModelRef === null
+      ? '跟随主力模型'
+      : (fastModelOptions.find((item) => item.id === jaiFastModelRef)?.label ??
+          jaiFastModelRef);
 
   const showPrivacy = () => {
     Alert.alert(
@@ -206,6 +229,25 @@ export default function SettingsScreen() {
         </View>
       ) : null}
 
+      <GroupedSection title="智能中枢（JAI）">
+        <View style={styles.themeRow}>
+          <Text style={[styles.themeLabel, { color: theme.colors.text }]}>
+            启用智能中枢（JAI）
+          </Text>
+          <Switch
+            onValueChange={setJaiEnabled}
+            testID="settings-jai-enabled"
+            value={jaiEnabled}
+          />
+        </View>
+        <Row
+          icon={{ name: 'hare.fill', tone: 'teal' }}
+          onPress={() => setJaiModelPickerOpen(true)}
+          title="轻量推理模型（省钱路由）"
+          value={fastModelLabel}
+        />
+      </GroupedSection>
+
       <GroupedSection title="高级">
         <Row
           icon={{ name: 'lock.slash.fill', tone: 'orange' }}
@@ -227,6 +269,64 @@ export default function SettingsScreen() {
         onClose={() => setWebSearchOpen(false)}
         visible={webSearchOpen}
       />
+
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setJaiModelPickerOpen(false)}
+        transparent
+        visible={jaiModelPickerOpen}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: theme.colors.bgElevated },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: theme.colors.text }]}>
+              选择轻量推理模型
+            </Text>
+            <ScrollView style={styles.modalList}>
+              <Pressable
+                onPress={() => {
+                  setJaiFastModelRef(null);
+                  setJaiModelPickerOpen(false);
+                }}
+                style={[
+                  styles.modalItem,
+                  { borderBottomColor: theme.colors.separator },
+                ]}
+              >
+                <Text style={[styles.modalItemText, { color: theme.colors.text }]}>
+                  跟随主力模型（默认）
+                </Text>
+              </Pressable>
+              {fastModelOptions.map((option) => (
+                <Pressable
+                  key={option.id}
+                  onPress={() => {
+                    setJaiFastModelRef(option.id);
+                    setJaiModelPickerOpen(false);
+                  }}
+                  style={[
+                    styles.modalItem,
+                    { borderBottomColor: theme.colors.separator },
+                  ]}
+                >
+                  <Text style={[styles.modalItemText, { color: theme.colors.text }]}>
+                    {option.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Button
+              onPress={() => setJaiModelPickerOpen(false)}
+              title="关闭"
+              variant="secondary"
+            />
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -282,5 +382,31 @@ const styles = StyleSheet.create({
   logoutWrap: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
+  },
+  modalBackdrop: {
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    maxHeight: '65%',
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  modalTitle: {
+    ...typography.title2,
+    fontWeight: '600',
+  },
+  modalList: {
+    maxHeight: 300,
+  },
+  modalItem: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: spacing.md,
+  },
+  modalItemText: {
+    ...typography.body,
   },
 });

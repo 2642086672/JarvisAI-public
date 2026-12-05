@@ -1,0 +1,169 @@
+import type { IntentCategory, JaiCompletionFn } from './types';
+
+/**
+ * JAI-01：三类意图分流器（规则优先 + 轻量模型兜底）。
+ *
+ * 规则命中的简单闲聊/问答直接返回 `direct_chat`（confident: true），
+ * 零额外模型调用、零额外 Token 消耗。
+ */
+
+export interface RuleClassification {
+  intent: IntentCategory;
+  confident: boolean;
+}
+
+const PLAN_AND_ACT_PATTERNS: readonly RegExp[] = [
+  /查(一下|看)?(今天|本月|最近|总)?(成本|花费|费用|消费|账单|预算)/i,
+  /花了多少(钱|预算)?/i,
+  /(cost\s*summary|spending|budget\s*status)/i,
+  /(联网|上网)(搜|查|找)/i,
+  /(搜一下|搜索一下|查一下最新|最新消息|实时)/i,
+  /(读取|打开|抓取|总结)(这个|以下)?网页/i,
+  /https?:\/\/[^\s]+/i,
+  /(电脑|桌面|工作台).*(状态|进度|运行|项目|分支)/i,
+  /pc\s*bridge/i,
+  /(远程|派发|让电脑).*(执行|运行|处理|跑)/i,
+  /先.{1,25}(再|然后).{1,25}/,
+];
+
+const MEMORY_QA_PATTERNS: readonly RegExp[] = [
+  /(你|还)?记得(我|之前|上次|那件事|吗)/i,
+  /我之前(说过|提过|告诉过)/i,
+  /(查|搜|找)(一下)?(我的)?记忆/i,
+  /(帮我|请)?记住(这个|一下|：|:)/i,
+  /(写入|保存|记录)到?记忆/i,
+  /\b(remember\s+that|what\s+did\s+i\s+say|search\s+memor)/i,
+];
+
+const SIMPLE_DIRECT_CHAT_PATTERNS: readonly RegExp[] = [
+  /^(你好|您好|嗨|哈喽|早上好|晚上好|谢谢|感谢|再见|拜拜|hi|hello|hey|thanks|ok|好的)[！!。.,，?\s]*$/i,
+  /^(什么是|解释一下|翻译|写一个|写段|帮我改写|总结一下这段话)/i,
+];
+
+const AMBIGUOUS_ACTION_HINTS =
+  /(帮我|请|能否|可以|分析|对比|规划|调查|检查|核实|汇总|整理)/;
+
+export function classifyIntentByRules(userMessage: string): RuleClassification {
+  const text = userMessage.trim();
+  if (text.length === 0) {
+    return { intent: 'direct_chat', confident: true };
+  }
+
+  for (const pattern of PLAN_AND_ACT_PATTERNS) {
+    if (pattern.test(text)) {
+      return { intent: 'plan_and_act', confident: true };
+    }
+  }
+
+  for (const pattern of MEMORY_QA_PATTERNS) {
+    if (pattern.test(text)) {
+      return { intent: 'memory_qa', confident: true };
+    }
+  }
+
+  for (const pattern of SIMPLE_DIRECT_CHAT_PATTERNS) {
+    if (pattern.test(text)) {
+      return { intent: 'direct_chat', confident: true };
+    }
+  }
+
+  // 短句且没有任何动作/工具提示，直接按 direct_chat 放行，节省快模型调用。
+  if (text.length <= 24 && !AMBIGUOUS_ACTION_HINTS.test(text)) {
+    return { intent: 'direct_chat', confident: true };
+  }
+
+  // 长/模糊请求若不含工具/动作词，也直接放行；含动作提示词则交给轻量模型判别。
+  if (!AMBIGUOUS_ACTION_HINTS.test(text)) {
+    return { intent: 'direct_chat', confident: true };
+  }
+
+  return { intent: 'direct_chat', confident: false };
+}
+
+export interface RouteIntentParams {
+  userMessage: string;
+  complete?: JaiCompletionFn;
+  signal: AbortSignal;
+}
+
+export interface RouteIntentResult {
+  intent: IntentCategory;
+  source: 'rule' | 'fast_model' | 'fallback';
+}
+
+const VALID_INTENTS: ReadonlySet<string> = new Set([
+  'direct_chat',
+  'memory_qa',
+  'plan_and_act',
+]);
+
+function parseIntentJson(raw: string): IntentCategory | null {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    const parsed = JSON.parse(cleaned) as { intent?: unknown };
+    if (typeof parsed.intent === 'string' && VALID_INTENTS.has(parsed.intent)) {
+      return parsed.intent as IntentCategory;
+    }
+  } catch {
+    // 正则兜底提取 JSON 对象
+    const match = /\{[\s\S]*?"intent"\s*:\s*"(direct_chat|memory_qa|plan_and_act)"[\s\S]*?\}/.exec(
+      cleaned,
+    );
+    if (match?.[1] !== undefined && VALID_INTENTS.has(match[1])) {
+      return match[1] as IntentCategory;
+    }
+  }
+  return null;
+}
+
+export async function routeIntent(
+  params: RouteIntentParams,
+): Promise<RouteIntentResult> {
+  if (params.signal.aborted) {
+    return { intent: 'direct_chat', source: 'fallback' };
+  }
+
+  const rule = classifyIntentByRules(params.userMessage);
+  if (rule.confident) {
+    return { intent: rule.intent, source: 'rule' };
+  }
+
+  if (params.complete === undefined) {
+    return { intent: 'direct_chat', source: 'fallback' };
+  }
+
+  try {
+    const response = await params.complete({
+      tier: 'fast',
+      maxOutputTokens: 64,
+      temperature: 0,
+      signal: params.signal,
+      messages: [
+        {
+          role: 'system',
+          content: [
+            '你是意图路由器，只输出严格 JSON：{"intent":"direct_chat"|"memory_qa"|"plan_and_act"}。',
+            '- direct_chat：普通问答、闲聊、翻译、写作、代码解释，无需调用工具或查记忆。',
+            '- memory_qa：需要检索或写入用户长期记忆。',
+            '- plan_and_act：需要联网搜索、读网页、查成本、查电脑工作台状态或派发远程任务。',
+          ].join('\n'),
+        },
+        {
+          role: 'user',
+          content: params.userMessage,
+        },
+      ],
+    });
+    const parsed = parseIntentJson(response.content);
+    if (parsed !== null) {
+      return { intent: parsed, source: 'fast_model' };
+    }
+    return { intent: 'direct_chat', source: 'fallback' };
+  } catch {
+    return { intent: 'direct_chat', source: 'fallback' };
+  }
+}

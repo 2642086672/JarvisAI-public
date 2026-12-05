@@ -3,7 +3,9 @@ import { radii, spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import type { ChatMessage } from '@/types/chat';
 import type { ToolCallTrace } from '@/types/tools';
+import type { JaiExecutionTrace } from '@/services/jai/types';
 import { formatClock } from '@/utils/format';
+import { JaiPlanTraceCard } from '@/components/JaiPlanTraceCard';
 import { MarkdownText } from './MarkdownText';
 import { ToolCallTraceBar } from './ToolCallTraceBar';
 
@@ -23,6 +25,10 @@ type MessageBubbleProps = {
   onOpenMemory?: () => void;
   /** AGENT-TOOLS-01：本条回复的工具调用轨迹。 */
   toolTraces?: readonly ToolCallTrace[];
+  /** JAI-01：智能中枢执行轨迹与待审批回调。 */
+  jaiTrace?: JaiExecutionTrace;
+  onApproveJai?: (requestId: string) => void;
+  onRejectJai?: (requestId: string) => void;
 };
 
 function buildAccessibilityLabel(message: ChatMessage): string {
@@ -42,6 +48,9 @@ export function MessageBubble({
   memoryCount,
   onOpenMemory,
   toolTraces,
+  jaiTrace,
+  onApproveJai,
+  onRejectJai,
 }: MessageBubbleProps) {
   const theme = useColorTheme();
   const isUser = message.role === 'user';
@@ -53,6 +62,13 @@ export function MessageBubble({
     <View
       style={[styles.row, isUser ? styles.rowUser : styles.rowAssistant]}
     >
+      {!isUser && jaiTrace !== undefined && jaiTrace.intent !== 'direct_chat' ? (
+        <JaiPlanTraceCard
+          onApprove={onApproveJai}
+          onReject={onRejectJai}
+          trace={jaiTrace}
+        />
+      ) : null}
       {!isUser && toolTraces !== undefined && toolTraces.length > 0 ? (
         <ToolCallTraceBar traces={toolTraces} />
       ) : null}

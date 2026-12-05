@@ -1,0 +1,412 @@
+import type { UsageStats } from '@/services/providers/openAICompatibleAdapter';
+import type { ChatMessage } from '@/types/chat';
+import type { Persona } from '@/types/persona';
+import { ToolExecutionError } from '@/types/tools';
+import { redact } from '@/utils/redact';
+import { assembleJaiContext } from './contextAssembler';
+import { routeIntent } from './intentRouter';
+import { shouldBypassPlanning } from './modelTierRouter';
+import { generatePlan } from './planner';
+import {
+  jaiToolLabelFor,
+  requiresUserApproval,
+  type JaiToolRegistry,
+} from './toolRegistry';
+import {
+  MAX_RETRIES_PER_STEP,
+  type JaiApprovalDecision,
+  type JaiApprovalRequest,
+  type JaiCompletionFn,
+  type JaiExecutionTrace,
+  type JaiPlanStep,
+} from './types';
+import { verifyStepOutcome } from './verifier';
+
+/**
+ * JAI-01：Jarvis Agent Intelligence 总编排流水线。
+ *
+ * 职责：
+ * 1. 意图分流（direct_chat 直出 / memory_qa / plan_and_act）；
+ * 2. 有界规划（MAX_STEPS = 5）与有界自纠（MAX_RETRIES_PER_STEP = 2）；
+ * 3. L2/L3 受控工具强制挂起等待人工审批，拒绝后绝不执行；
+ * 4. 全程透传 AbortSignal，日志与 trace 自动脱敏。
+ */
+
+export interface JaiOrchestratorInput {
+  userMessage: string;
+  history: readonly ChatMessage[];
+  baseSystemPrompt: string | null;
+  persona: Persona | null;
+  memoryContext: string | null;
+  projectId?: string | null;
+  contextWindowTokens: number;
+  maxOutputTokens: number;
+  primaryModelLabel: string;
+  fastModelLabel: string | null;
+  toolRegistry: JaiToolRegistry;
+  complete: JaiCompletionFn;
+  signal: AbortSignal;
+  onDelta?: (chunk: string) => void;
+  onTraceUpdate?: (trace: JaiExecutionTrace) => void;
+  requestApproval?: (
+    request: JaiApprovalRequest,
+    signal: AbortSignal,
+  ) => Promise<JaiApprovalDecision>;
+}
+
+export type JaiOrchestratorResult =
+  | {
+      handled: false;
+      intent: 'direct_chat';
+      trace: JaiExecutionTrace;
+    }
+  | {
+      handled: true;
+      content: string;
+      usage: UsageStats;
+      usageSource: 'provider' | 'estimated';
+      costMicroCny: number;
+      latencyMs: number;
+      providerRequestId: string | null;
+      finishReason: string | null;
+      trace: JaiExecutionTrace;
+    };
+
+function cloneTrace(trace: JaiExecutionTrace): JaiExecutionTrace {
+  return {
+    ...trace,
+    modelTierUsed: { ...trace.modelTierUsed },
+    steps: trace.steps.map((step) => ({ ...step, args: { ...step.args } })),
+    pendingApproval: trace.pendingApproval ? { ...trace.pendingApproval } : null,
+  };
+}
+
+function buildTraceSummary(steps: readonly JaiPlanStep[], aborted: boolean): string {
+  if (aborted) {
+    return '已停止执行';
+  }
+  if (steps.length === 0) {
+    return '直接回答';
+  }
+  const succeeded = steps.filter((s) => s.status === 'succeeded').length;
+  const labels = steps
+    .slice(0, 3)
+    .map((s) => s.title)
+    .join(' · ');
+  if (succeeded === steps.length) {
+    return `已完成 ${steps.length} 步：${labels}`;
+  }
+  const failedOrRejected = steps.filter(
+    (s) => s.status === 'failed' || s.status === 'rejected',
+  ).length;
+  return `已执行 ${steps.length} 步（成功 ${succeeded}，未完成 ${failedOrRejected}）：${labels}`;
+}
+
+export class JaiOrchestrator {
+  async run(input: JaiOrchestratorInput): Promise<JaiOrchestratorResult> {
+    const startedAt = Date.now();
+    const aggregateUsage: UsageStats = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+      reasoningTokens: 0,
+    };
+    let allUsageFromProvider = true;
+    let totalCostMicroCny = 0;
+    let totalLatencyMs = 0;
+    let lastRequestId: string | null = null;
+    let lastFinishReason: string | null = null;
+
+    const trackedComplete: JaiCompletionFn = async (req) => {
+      const res = await input.complete(req);
+      if (res.usage !== null) {
+        aggregateUsage.inputTokens += res.usage.inputTokens;
+        aggregateUsage.outputTokens += res.usage.outputTokens;
+        aggregateUsage.cachedInputTokens += res.usage.cachedInputTokens;
+        aggregateUsage.reasoningTokens += res.usage.reasoningTokens;
+      } else {
+        allUsageFromProvider = false;
+      }
+      if (res.usageSource === 'estimated') {
+        allUsageFromProvider = false;
+      }
+      totalCostMicroCny += res.costMicroCny;
+      totalLatencyMs += res.latencyMs;
+      lastRequestId = res.providerRequestId ?? lastRequestId;
+      lastFinishReason = res.finishReason ?? lastFinishReason;
+      return res;
+    };
+
+    const emit = (trace: JaiExecutionTrace) => {
+      trace.totalDurationMs = Date.now() - startedAt;
+      input.onTraceUpdate?.(cloneTrace(trace));
+    };
+
+    // 1. 意图分流
+    const intentRes = await routeIntent({
+      userMessage: input.userMessage,
+      complete: trackedComplete,
+      signal: input.signal,
+    });
+
+    const trace: JaiExecutionTrace = {
+      intent: intentRes.intent,
+      intentSource: intentRes.source,
+      modelTierUsed: {
+        fastModel: input.fastModelLabel,
+        primaryModel: input.primaryModelLabel,
+      },
+      steps: [],
+      pendingApproval: null,
+      summary: '直接回答',
+      totalDurationMs: 0,
+    };
+
+    if (shouldBypassPlanning(intentRes.intent) || input.signal.aborted) {
+      trace.aborted = input.signal.aborted;
+      trace.summary = input.signal.aborted ? '已停止执行' : '直接回答';
+      trace.totalDurationMs = Date.now() - startedAt;
+      return {
+        handled: false,
+        intent: 'direct_chat',
+        trace: cloneTrace(trace),
+      };
+    }
+
+    // 2. 构建步骤列表
+    let planTruncated = false;
+    if (intentRes.intent === 'memory_qa') {
+      trace.steps = [
+        {
+          id: 'step_1',
+          title: '搜索长期记忆',
+          toolName: 'memory_search',
+          args: { query: input.userMessage, limit: 5 },
+          riskLevel: input.toolRegistry.getRiskLevel('memory_search'),
+          status: 'pending',
+          retries: 0,
+        },
+      ];
+    } else {
+      const plan = await generatePlan({
+        userMessage: input.userMessage,
+        tools: input.toolRegistry.list(),
+        toolRegistry: input.toolRegistry,
+        complete: trackedComplete,
+        signal: input.signal,
+        projectId: input.projectId,
+      });
+      if (!plan.ok) {
+        trace.degradedToDirectChat = true;
+        trace.summary = '直接回答';
+        trace.totalDurationMs = Date.now() - startedAt;
+        return {
+          handled: false,
+          intent: 'direct_chat',
+          trace: cloneTrace(trace),
+        };
+      }
+      trace.steps = plan.steps;
+      planTruncated = plan.truncated;
+    }
+
+    trace.summary = `准备执行 ${trace.steps.length} 步`;
+    emit(trace);
+
+    // 3. 逐步执行（含 L2/L3 审批闸门与有界自纠）
+    const stepFindings: string[] = [];
+
+    for (const step of trace.steps) {
+      if (input.signal.aborted) {
+        step.status = 'aborted';
+        step.error = '用户已停止执行。';
+        continue;
+      }
+
+      if (step.toolName === null) {
+        step.status = 'skipped';
+        continue;
+      }
+
+      // 再次从代码侧注册表读取权威风险等级（绝不信任步骤对象自身或模型输出）
+      const authoritativeRisk = input.toolRegistry.getRiskLevel(step.toolName, step.args);
+      step.riskLevel = authoritativeRisk;
+
+      if (requiresUserApproval(authoritativeRisk)) {
+        const approvalReq: JaiApprovalRequest = {
+          requestId: `req_${step.id}_${Date.now()}`,
+          stepId: step.id,
+          toolName: step.toolName,
+          toolLabel: jaiToolLabelFor(step.toolName),
+          riskLevel: authoritativeRisk as 'L2' | 'L3',
+          argsSummary: input.toolRegistry.summarizeArgs(step.toolName, step.args),
+          reason: `该步骤将执行受控操作「${jaiToolLabelFor(step.toolName)}」，需要您的明确批准。`,
+          createdAt: Date.now(),
+        };
+        step.status = 'awaiting_approval';
+        trace.pendingApproval = approvalReq;
+        trace.summary = `等待批准：${approvalReq.toolLabel}`;
+        emit(trace);
+
+        let decision: JaiApprovalDecision = 'reject';
+        if (input.requestApproval !== undefined) {
+          try {
+            decision = await input.requestApproval(approvalReq, input.signal);
+          } catch {
+            decision = 'reject';
+          }
+        }
+        trace.pendingApproval = null;
+
+        if (input.signal.aborted) {
+          step.status = 'aborted';
+          step.error = '用户已停止执行。';
+          emit(trace);
+          break;
+        }
+
+        if (decision !== 'approve') {
+          step.status = 'rejected';
+          step.error = '用户拒绝执行该受控操作。';
+          step.summary = '已拒绝';
+          stepFindings.push(`步骤「${step.title}」(${step.toolName})：用户已拒绝执行，未调用该工具。`);
+          emit(trace);
+          continue;
+        }
+        step.status = 'approved';
+      }
+
+      step.status = 'running';
+      step.startedAt = Date.now();
+      trace.summary = `正在执行：${step.title}`;
+      emit(trace);
+
+      let currentArgs: Record<string, unknown> = { ...step.args };
+      let stepPassed = false;
+      let lastReason = '';
+
+      for (let attempt = 0; attempt <= MAX_RETRIES_PER_STEP; attempt += 1) {
+        if (input.signal.aborted) {
+          step.status = 'aborted';
+          step.error = '用户已停止执行。';
+          break;
+        }
+
+        let toolOutput: string | null = null;
+        let toolSummary: string | undefined;
+        let toolError: string | null = null;
+        let toolErrorCode: string | null = null;
+
+        try {
+          const res = await input.toolRegistry.execute(step.toolName, currentArgs, {
+            signal: input.signal,
+            timeoutMs: 10_000,
+          });
+          toolOutput = res.content;
+          toolSummary = res.summary;
+        } catch (error) {
+          if (error instanceof ToolExecutionError) {
+            toolError = error.message;
+            toolErrorCode = error.code;
+          } else {
+            toolError = error instanceof Error ? redact(error.message) : '工具执行异常';
+            toolErrorCode = 'upstream_error';
+          }
+        }
+
+        const verdict = await verifyStepOutcome({
+          step,
+          toolOutput,
+          toolError,
+          toolErrorCode,
+          complete: trackedComplete,
+          signal: input.signal,
+        });
+
+        if (verdict.passed && toolOutput !== null) {
+          step.status = 'succeeded';
+          step.durationMs = Date.now() - (step.startedAt ?? Date.now());
+          step.summary = toolSummary ?? '已完成';
+          step.outputPreview = redact(toolOutput.slice(0, 180));
+          stepFindings.push(`步骤「${step.title}」(${step.toolName}) 成功：\n${toolOutput}`);
+          stepPassed = true;
+          break;
+        }
+
+        lastReason = verdict.reason;
+        if (verdict.retryable && attempt < MAX_RETRIES_PER_STEP) {
+          step.retries = attempt + 1;
+          if (verdict.revisedArgs !== undefined) {
+            currentArgs = { ...currentArgs, ...verdict.revisedArgs };
+          }
+          continue;
+        }
+        break;
+      }
+
+      if (!stepPassed && step.status !== 'aborted') {
+        step.status = 'failed';
+        step.durationMs = Date.now() - (step.startedAt ?? Date.now());
+        step.error = redact(lastReason || '步骤执行失败');
+        step.summary = '失败';
+        stepFindings.push(
+          `步骤「${step.title}」(${step.toolName}) 失败（已重试 ${step.retries} 次）：${step.error}`,
+        );
+      }
+
+      emit(trace);
+    }
+
+    // 4. 最终综合回答（使用主力模型）
+    const hasFailures = trace.steps.some(
+      (s) => s.status === 'failed' || s.status === 'rejected' || s.status === 'aborted',
+    );
+    const honestyNotes: string[] = [];
+    if (hasFailures) {
+      honestyNotes.push(
+        '部分步骤失败、被拒绝或被中止。请严格基于成功步骤的结果如实回答，并诚实说明未完成步骤的卡点与原因，严禁编造成功结果。',
+      );
+    }
+    if (planTruncated) {
+      honestyNotes.push('本次规划已触发最多 5 步的上限截断，请在回答中如实提示。');
+    }
+
+    const assembled = assembleJaiContext({
+      intent: intentRes.intent,
+      baseSystemPrompt: input.baseSystemPrompt,
+      persona: input.persona,
+      memoryContext: input.memoryContext,
+      projectId: input.projectId,
+      tools: input.toolRegistry.list(),
+      stepFindings,
+      honestyInstruction: honestyNotes.length > 0 ? honestyNotes.join('\n') : null,
+      contextWindowTokens: input.contextWindowTokens,
+      maxOutputTokens: input.maxOutputTokens,
+      history: input.history,
+    });
+
+    const finalRes = await trackedComplete({
+      tier: 'primary',
+      messages: assembled.messages,
+      maxOutputTokens: input.maxOutputTokens,
+      signal: input.signal,
+      ...(input.onDelta === undefined ? {} : { onDelta: input.onDelta }),
+    });
+
+    trace.aborted = input.signal.aborted;
+    trace.summary = buildTraceSummary(trace.steps, input.signal.aborted);
+    emit(trace);
+
+    return {
+      handled: true,
+      content: finalRes.content,
+      usage: aggregateUsage,
+      usageSource: allUsageFromProvider ? 'provider' : 'estimated',
+      costMicroCny: totalCostMicroCny,
+      latencyMs: totalLatencyMs,
+      providerRequestId: lastRequestId,
+      finishReason: lastFinishReason,
+      trace: cloneTrace(trace),
+    };
+  }
+}

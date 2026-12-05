@@ -4,6 +4,7 @@ import { spacing } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import type { ChatMessage } from '@/types/chat';
 import type { ToolCallTrace } from '@/types/tools';
+import type { JaiExecutionTrace } from '@/services/jai/types';
 import type { ChatMemoryUsageRecord } from '@/stores/chatStore';
 import { MemoryUsageSheet } from './MemoryUsageSheet';
 import { MessageBubble } from './MessageBubble';
@@ -20,6 +21,10 @@ type ChatListProps = {
   onOpenMemory?: () => void;
   /** AGENT-TOOLS-01：每条助手消息的工具调用轨迹。 */
   toolTraces?: Readonly<Record<string, readonly ToolCallTrace[]>>;
+  /** JAI-01：每条助手消息的智能中枢执行轨迹。 */
+  jaiTraces?: Readonly<Record<string, JaiExecutionTrace>>;
+  onApproveJai?: (requestId: string) => void;
+  onRejectJai?: (requestId: string) => void;
 };
 
 export function ChatList({
@@ -30,6 +35,9 @@ export function ChatList({
   memoryUsage,
   onOpenMemory,
   toolTraces,
+  jaiTraces,
+  onApproveJai,
+  onRejectJai,
 }: ChatListProps) {
   const theme = useColorTheme();
   const listRef = useRef<FlatList<ChatMessage>>(null);
@@ -58,15 +66,18 @@ export function ChatList({
           const usage = memoryUsage?.[item.id];
           return (
             <MessageBubble
+              jaiTrace={jaiTraces?.[item.id]}
               memoryCount={usage?.items.length}
               memoryNote={memoryNotes?.[item.id]}
               message={item}
+              onApproveJai={onApproveJai}
               onLongPress={onLongPressMessage}
               onOpenMemory={
                 usage === undefined
                   ? undefined
                   : () => setOpenUsage(usage)
               }
+              onRejectJai={onRejectJai}
               onRetry={onRetryMessage}
               toolTraces={toolTraces?.[item.id]}
             />

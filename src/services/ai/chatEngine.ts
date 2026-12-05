@@ -54,6 +54,17 @@ import {
   selectionLabel,
   type ResolvedSelection,
 } from './modelSelection';
+import {
+  DEFAULT_JAI_SETTINGS,
+  type JaiApprovalDecision,
+  type JaiApprovalRequest,
+  type JaiCompletionFn,
+  type JaiExecutionTrace,
+  type JaiSettings,
+} from '@/services/jai/types';
+import { resolveModelForTier } from '@/services/jai/modelTierRouter';
+import type { JaiToolRegistry } from '@/services/jai/toolRegistry';
+import { JaiOrchestrator } from '@/services/jai/jaiOrchestrator';
 
 /**
  * 真实对话引擎（T1.6）。
@@ -136,6 +147,10 @@ export interface ChatEngineRunInput {
   webSearchEnabled?: boolean;
   /** 工具开始 / 结束时回调（同一 id 两次），供 UI 实时展示。 */
   onToolEvent?: (trace: ToolCallTrace) => void;
+  /** JAI-01：智能中枢执行轨迹实时回调。 */
+  onJaiTrace?: (trace: JaiExecutionTrace) => void;
+  /** JAI-01：L2/L3 受控工具人工审批回调。 */
+  onJaiApprovalRequest?: (request: JaiApprovalRequest) => Promise<JaiApprovalDecision>;
 }
 
 /** 本轮回答使用的记忆，供 UI 展示来源与 Token 预算。 */
@@ -166,6 +181,8 @@ export type ChatEngineRunResult =
       memoryUsage?: ChatMemoryUsage | null;
       /** AGENT-TOOLS-01：本轮所有工具调用轨迹（按发生顺序）。 */
       toolTraces: readonly ToolCallTrace[];
+      /** JAI-01：智能中枢执行轨迹（direct_chat 或关闭时为 null/undefined）。 */
+      jaiTrace?: JaiExecutionTrace | null;
     }
   | {
       ok: false;
@@ -177,6 +194,8 @@ export type ChatEngineRunResult =
       selection: ChatSelectionInfo | null;
       /** AGENT-TOOLS-01：失败前已发生的工具调用轨迹。 */
       toolTraces: readonly ToolCallTrace[];
+      /** JAI-01：失败前已产生的智能中枢轨迹。 */
+      jaiTrace?: JaiExecutionTrace | null;
     };
 
 export interface ChatEngine {
@@ -208,6 +227,9 @@ export interface ChatEngineDeps {
    * 行为与引入破甲前完全一致；读取失败也回落 off，绝不阻断请求。
    */
   jailbreakProvider?: () => Promise<JailbreakProfile>;
+  /** JAI-01：智能中枢配置读取器与统一工具注册表（未注入时不启用 JAI）。 */
+  jaiProvider?: () => Promise<JaiSettings>;
+  jaiToolRegistry?: JaiToolRegistry;
   streamTimeoutMs?: number;
 }
 
@@ -284,6 +306,18 @@ export class RealChatEngine implements ChatEngine {
       return await provider();
     } catch {
       return { ...DEFAULT_JAILBREAK_PROFILE };
+    }
+  }
+
+  private async readJaiSettings(): Promise<JaiSettings> {
+    const provider = this.deps.jaiProvider;
+    if (provider === undefined) {
+      return { ...DEFAULT_JAI_SETTINGS };
+    }
+    try {
+      return await provider();
+    } catch {
+      return { ...DEFAULT_JAI_SETTINGS };
     }
   }
 
@@ -450,6 +484,224 @@ export class RealChatEngine implements ChatEngine {
       searchProvider !== 'dashscope_native' &&
       toolRegistry !== undefined &&
       toolRegistry.list().length > 0;
+
+    // JAI-01：当注入了 jaiProvider 与 jaiToolRegistry 且 jai.enabled === true 时，
+    // 先经过智能中枢路由。若判定为 direct_chat，零额外调用直接回落下方原流式路径。
+    if (
+      this.deps.jaiProvider !== undefined &&
+      this.deps.jaiToolRegistry !== undefined
+    ) {
+      const jaiSettings = await this.readJaiSettings();
+      if (jaiSettings.enabled) {
+        const userMessageText = lastUserMessage(input.history) ?? '';
+        const jaiRegistry = this.deps.jaiToolRegistry;
+        const chatTemperature = await this.deps.providerRepo.getChatTemperature();
+        let jaiAccumulatedCost = 0;
+
+        const jaiComplete: JaiCompletionFn = async (req) => {
+          const tierResolved = await resolveModelForTier({
+            providerRepo: this.deps.providerRepo,
+            keyStore: this.deps.keyStore,
+            primarySelection: resolved,
+            jaiSettings,
+            tier: req.tier,
+          });
+          const target = tierResolved.selection;
+          const targetKey =
+            target.provider.id === resolved.provider.id
+              ? bearerKey
+              : await this.deps.keyStore.readApiKey(target.provider.id);
+          if (targetKey === null || target.price === null) {
+            throw new Error('所选模型缺少有效的 API Key 或价格配置。');
+          }
+          const estimatedIn = estimateConversationTokens(req.messages);
+          const reservation = await this.deps.budget.reserve({
+            conversationId: input.conversationId,
+            providerId: target.provider.id,
+            providerName: target.provider.name,
+            modelId: target.model.id,
+            modelName: target.model.displayName,
+            apiModelId: target.model.apiModelId,
+            price: target.price,
+            fxRate: target.fxRate,
+            estimatedInputTokens: estimatedIn,
+            maxOutputTokens: req.maxOutputTokens ?? target.model.maxOutputTokens,
+          });
+          let outText = '';
+          try {
+            const res = await this.deps.adapter.streamChatCompletion(
+              {
+                baseUrl: target.provider.baseUrl,
+                chatCompletionsPath: target.provider.chatCompletionsPath,
+                extraHeaders: {},
+                sessionId: isOpenCodeGoPreset(target.provider.presetKey)
+                  ? input.conversationId
+                  : null,
+              },
+              { bearerKey: targetKey },
+              {
+                apiModelId: target.model.apiModelId,
+                messages: req.messages,
+                maxOutputTokens: req.maxOutputTokens ?? target.model.maxOutputTokens,
+                temperature: req.temperature ?? chatTemperature,
+                maxTokensField:
+                  target.model.maxTokensField === 'max_completion_tokens'
+                    ? 'max_completion_tokens'
+                    : 'max_tokens',
+                reasoningEffort:
+                  req.tier === 'primary' &&
+                  input.reasoningEffort !== undefined &&
+                  input.reasoningEffort !== 'default'
+                    ? input.reasoningEffort
+                    : undefined,
+                enableSearch: false,
+              },
+              {
+                timeoutMs: this.deps.streamTimeoutMs ?? DEFAULT_STREAM_TIMEOUT_MS,
+                signal: req.signal,
+              },
+              {
+                onDelta: (chunk) => {
+                  outText += chunk;
+                  req.onDelta?.(chunk);
+                },
+              },
+            );
+            const roundUsage: UsageStats =
+              res.usage ?? estimateUsage(estimatedIn, outText);
+            const usageSource: 'provider' | 'estimated' =
+              res.usage === null ? 'estimated' : 'provider';
+            let roundCost = 0;
+            try {
+              const settlement = await this.deps.budget.settle(reservation, {
+                requestStatus: 'success',
+                messageId: input.messageId,
+                usage: roundUsage,
+                usageSource,
+                latencyMs: res.latencyMs,
+                providerRequestId: res.providerRequestId,
+                note: req.tier === 'fast' ? 'JAI 轻量推理' : 'JAI 主力推理',
+              });
+              roundCost = settlement.costMicroCny;
+              jaiAccumulatedCost += roundCost;
+            } catch {
+              // 结算异常不覆盖已成功的模型响应。
+            }
+            return {
+              content: outText,
+              usage: res.usage,
+              usageSource,
+              costMicroCny: roundCost,
+              latencyMs: res.latencyMs,
+              providerRequestId: res.providerRequestId,
+              finishReason: res.finishReason,
+            };
+          } catch (error) {
+            const detail = normalizeFailure(error);
+            try {
+              const settlement = await this.deps.budget.settle(reservation, {
+                requestStatus: detail.phase === 'aborted' ? 'aborted' : 'failed',
+                messageId: input.messageId,
+                usage:
+                  detail.phase === 'aborted'
+                    ? estimateUsage(estimatedIn, outText)
+                    : null,
+                usageSource: 'estimated',
+                latencyMs: null,
+                providerRequestId: null,
+                note: `JAI 请求失败：${detail.phase}`,
+              });
+              jaiAccumulatedCost += settlement.costMicroCny;
+            } catch {
+              // ignore settle error
+            }
+            throw error;
+          }
+        };
+
+        try {
+          const orchestrator = new JaiOrchestrator();
+          const jaiResult = await orchestrator.run({
+            userMessage: userMessageText,
+            history: input.history,
+            baseSystemPrompt,
+            persona: activePersona,
+            memoryContext,
+            projectId: input.projectId ?? null,
+            contextWindowTokens: resolved.model.contextWindowTokens,
+            maxOutputTokens: resolved.model.maxOutputTokens,
+            primaryModelLabel: resolved.model.displayName,
+            fastModelLabel: jaiSettings.fastModelRef,
+            toolRegistry: jaiRegistry,
+            complete: jaiComplete,
+            signal: input.signal,
+            onDelta: input.onDelta,
+            ...(input.onJaiTrace === undefined ? {} : { onTraceUpdate: input.onJaiTrace }),
+            ...(input.onJaiApprovalRequest === undefined
+              ? {}
+              : {
+                  requestApproval: (req) => input.onJaiApprovalRequest!(req),
+                }),
+          });
+
+          if (jaiResult.handled) {
+            return {
+              ok: true,
+              content: jaiResult.content,
+              usage: jaiResult.usage,
+              usageSource: jaiResult.usageSource,
+              costMicroCny: jaiResult.costMicroCny,
+              providerRequestId: jaiResult.providerRequestId,
+              finishReason: jaiResult.finishReason,
+              latencyMs: jaiResult.latencyMs,
+              selection: selectionInfo,
+              memoryUsage,
+              toolTraces: [],
+              jaiTrace: jaiResult.trace,
+            };
+          }
+        } catch (error) {
+          if (error instanceof BudgetExhaustedError) {
+            return this.failureWithCost(
+              'budget',
+              error.message,
+              selectionInfo,
+              jaiAccumulatedCost,
+              [],
+            );
+          }
+          if (error instanceof MissingFxRateError) {
+            return this.failureWithCost(
+              'fx_missing',
+              error.message,
+              selectionInfo,
+              jaiAccumulatedCost,
+              [],
+            );
+          }
+          if (error instanceof BudgetStateError) {
+            return this.failureWithCost(
+              'price_missing',
+              error.message,
+              selectionInfo,
+              jaiAccumulatedCost,
+              [],
+            );
+          }
+          const detail = normalizeFailure(error);
+          return {
+            ok: false,
+            phase: detail.phase,
+            message: detail.message,
+            httpStatus: detail.httpStatus,
+            providerCode: detail.providerCode,
+            settledCostMicroCny: jaiAccumulatedCost,
+            selection: selectionInfo,
+            toolTraces: [],
+          };
+        }
+      }
+    }
 
     // JB-01：破甲配置只在请求前读一次，读取失败按 off 处理。
     const jailbreakProfile = await this.readJailbreakProfile();

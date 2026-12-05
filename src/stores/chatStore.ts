@@ -28,6 +28,11 @@ import {
 import { getJmeRuntime, initializeJmeRuntime } from '@/services/jme/jmeProvider';
 import type { ChatEngineRunResult, ChatMemoryUsage, ChatSelectionInfo } from '@/services/ai/chatEngine';
 import type { ToolCallTrace } from '@/types/tools';
+import type {
+  JaiApprovalDecision,
+  JaiApprovalRequest,
+  JaiExecutionTrace,
+} from '@/services/jai/types';
 import { deriveConversationTitle } from '@/utils/format';
 import { createId } from '@/utils/id';
 import { logger } from '@/utils/logger';
@@ -43,6 +48,14 @@ type ActiveGeneration = {
 
 let activeGeneration: ActiveGeneration | null = null;
 let persistenceQueue: Promise<void> = Promise.resolve();
+const pendingJaiApprovals = new Map<string, (decision: JaiApprovalDecision) => void>();
+
+function rejectAllPendingJaiApprovals(): void {
+  for (const [id, resolve] of pendingJaiApprovals.entries()) {
+    resolve('reject');
+    pendingJaiApprovals.delete(id);
+  }
+}
 
 /** T1.6：聊天错误展示信息（UI 用于 Banner + 跳转 Provider 管理）。 */
 export interface ChatErrorInfo {
@@ -266,6 +279,7 @@ async function tryAutoRememberMemory(input: {
 }
 
 function cancelActiveGeneration(): ActiveGeneration | null {
+  rejectAllPendingJaiApprovals();
   if (activeGeneration === null) {
     return null;
   }
@@ -393,6 +407,9 @@ export type ChatState = {
    * 只保存结构化摘要与来源，不保存原始 JSON。
    */
   toolTraces: Readonly<Record<Id, readonly ToolCallTrace[]>>;
+  /** JAI-01：每条助手消息的智能中枢执行轨迹与待审批状态。 */
+  jaiTraces: Readonly<Record<Id, JaiExecutionTrace>>;
+  resolveJaiApproval: (requestId: string, decision: JaiApprovalDecision) => void;
 
   hydrate: () => Promise<void>;
   loadConversationMessages: (conversationId: Id) => Promise<void>;
@@ -658,6 +675,34 @@ export const useChatStore = create<ChatState>((set, get) => {
               },
             }));
           },
+          onJaiTrace: (trace) => {
+            if (generation.cancelled || activeGeneration !== generation) {
+              return;
+            }
+            set((state) => ({
+              jaiTraces: {
+                ...state.jaiTraces,
+                [assistantMessage.id]: trace,
+              },
+            }));
+          },
+          onJaiApprovalRequest: (request: JaiApprovalRequest) => {
+            if (generation.cancelled || activeGeneration !== generation) {
+              return Promise.resolve('reject');
+            }
+            return new Promise<JaiApprovalDecision>((resolve) => {
+              const onAbort = () => {
+                pendingJaiApprovals.delete(request.requestId);
+                resolve('reject');
+              };
+              generation.controller.signal.addEventListener('abort', onAbort, { once: true });
+              pendingJaiApprovals.set(request.requestId, (decision) => {
+                generation.controller.signal.removeEventListener('abort', onAbort);
+                pendingJaiApprovals.delete(request.requestId);
+                resolve(decision);
+              });
+            });
+          },
         });
       } catch (error) {
         logger.error('Chat engine run failed', error);
@@ -715,6 +760,13 @@ export const useChatStore = create<ChatState>((set, get) => {
                 : {
                     ...state.toolTraces,
                     [assistantMessage.id]: result.toolTraces,
+                  },
+            jaiTraces:
+              result.jaiTrace === undefined || result.jaiTrace === null
+                ? state.jaiTraces
+                : {
+                    ...state.jaiTraces,
+                    [assistantMessage.id]: result.jaiTrace,
                   },
             memoryUsage:
               result.memoryUsage === undefined ||
@@ -870,6 +922,14 @@ export const useChatStore = create<ChatState>((set, get) => {
     reasoningEffort: 'default',
     webSearchEnabled: false,
     toolTraces: {},
+    jaiTraces: {},
+
+    resolveJaiApproval: (requestId, decision) => {
+      const resolver = pendingJaiApprovals.get(requestId);
+      if (resolver !== undefined) {
+        resolver(decision);
+      }
+    },
 
     hydrate: async () => {
       if (get().isHydrating || get().isHydrated) {
@@ -1315,6 +1375,11 @@ export const useChatStore = create<ChatState>((set, get) => {
             ([id]) => !messages.slice(messageIndex).some((item) => item.id === id),
           ),
         ),
+        jaiTraces: Object.fromEntries(
+          Object.entries(previous.jaiTraces).filter(
+            ([id]) => !messages.slice(messageIndex).some((item) => item.id === id),
+          ),
+        ),
       }));
 
       const persistedConversation = nextConversations.find(
@@ -1392,6 +1457,8 @@ export const useChatStore = create<ChatState>((set, get) => {
         delete nextUsage[messageId];
         const nextTraces = { ...previous.toolTraces };
         delete nextTraces[messageId];
+        const nextJaiTraces = { ...previous.jaiTraces };
+        delete nextJaiTraces[messageId];
         return {
           messagesByConversation: {
             ...previous.messagesByConversation,
@@ -1400,6 +1467,7 @@ export const useChatStore = create<ChatState>((set, get) => {
           conversations: nextConversations,
           memoryUsage: nextUsage,
           toolTraces: nextTraces,
+          jaiTraces: nextJaiTraces,
         };
       });
 
@@ -1569,6 +1637,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         reasoningEffort: 'default',
         webSearchEnabled: false,
         toolTraces: {},
+        jaiTraces: {},
       });
     },
   };
