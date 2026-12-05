@@ -19,6 +19,8 @@
 [![语言](https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-red?style=flat-square)](#社区参与)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](CONTRIBUTING.md)
 
+**简体中文** | [English](README.en.md)
+
 </div>
 
 > 预览图为概念设计，部分展示功能（账户体系、主动提醒等）仍在规划或开发中。

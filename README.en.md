@@ -1,0 +1,214 @@
+<div align="center">
+
+<img src="assets/preview.jpg" alt="JarvisAI UI Preview" width="100%" />
+
+# JarvisAI
+
+**Smarter · Safer · More Valuable Local-First Personal AI Assistant**
+
+[![Stars](https://img.shields.io/github/stars/marcuslong0618/JarvisAI-public?style=flat-square&logo=github&label=Stars)](https://github.com/marcuslong0618/JarvisAI-public/stargazers)
+[![Models](https://img.shields.io/badge/Models-GPT--6.2_Astra_%7C_Claude_Haiku_5.5_%7C_Claude_Sonnet_5.5_%7C_Qwen4--Max_%7C_DeepSeek_V4.1_Flash-8A2BE2?style=flat-square)](#release-history)
+[![Version](https://img.shields.io/badge/Version-2.1.1-blue?style=flat-square)](#release-history)
+
+[![iOS](https://img.shields.io/badge/iOS-Expo_Go-000000?style=flat-square&logo=apple&logoColor=white)](#quick-start)
+[![React Native](https://img.shields.io/badge/React_Native-0.88-61DAFB?style=flat-square&logo=react&logoColor=black)](#quick-start)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=flat-square&logo=typescript&logoColor=white)](#quick-start)
+[![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)](#quick-start)
+[![License](https://img.shields.io/github/license/marcuslong0618/JarvisAI-public?style=flat-square)](LICENSE)
+
+[![Language](https://img.shields.io/badge/Language-English-red?style=flat-square)](#community)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](CONTRIBUTING.md)
+
+[简体中文](README.md) | **English**
+
+</div>
+
+> The preview image is a conceptual design; some showcased features (such as the account system and proactive reminders) are still planned or in development.
+
+**JarvisAI** is a local-first, cross-device personal AI hub that has evolved into a **unified monorepo architecture combining a mobile Expo App and a lightweight Windows/macOS native desktop client**:
+
+- **Mobile App (iOS / Android, 100% Expo Go compatible)**: React Native 0.88 + Expo SDK 58 + TypeScript; includes an offline lightweight JME memory store, stores API keys and device tokens exclusively in `expo-secure-store`, provides a single Settings toggle for automatic LAN discovery and modal pairing with your desktop, and features **"Remote Projects"** in the top-left of the home screen to directly drive native desktop agents and resume conversations.
+- **Desktop Client (macOS & Windows native apps, `desktop/`)**: Tauri 2 (native window + system tray) + embedded Python FastAPI daemon + React console; includes a full built-in JME memory engine (supporting read-only import from legacy `jme.db`), **CC Switch** read-only cost governance (strictly blocking reads of secret fields), unified desktop model management and two-way sync, and automatic discovery of local agent projects and session histories (`OpenCode` / `Claude Code` / `Codex` / `DSH`).
+- **Standalone Open-Source Memory Ecosystem**: The standalone memory infrastructure for third-party AI applications has been extracted to the open-source repository [JarvisMind](https://github.com/marcuslong0618/JarvisMind) (MIT).
+
+> Everything on this page reflects the current repository code and verified test runs; unimplemented features are never presented as implemented.
+
+## Community
+
+This repository is the public main development repository. Feedback, suggestions, and contributions are welcome:
+
+- **Bug Reports / Feature Requests**: [Issues](https://github.com/marcuslong0618/JarvisAI-public/issues).
+- **Open Discussions**: [Discussions](https://github.com/marcuslong0618/JarvisAI-public/discussions).
+- **Contributing**: Fork and open a pull request from a feature branch; see [CONTRIBUTING.md](CONTRIBUTING.md) for workflow and hard constraints.
+- **License**: Code and documentation are licensed under [Apache-2.0](LICENSE); personal memory data and the JarvisAI brand are excluded from the license with all rights reserved (see [NOTICE](NOTICE)).
+
+---
+
+## Release History
+
+| Date | Version / Modules Shipped |
+|---|---|
+| 2026-11-19 ~ 11-22 | JKG knowledge graph core & Web console, JMR memory reflection, MCE cross-session context capture & binding |
+| 2026-11-25 | Web search & page fetching, initial PC workbench (`PC-Bridge`) |
+| 2026-12-04 | **2.0.1**: Settings redesign, account module scaffold, open-source licenses & about page, new app icons |
+| 2026-12-04 | **2.1.0**: Unified mobile + desktop monorepo (`desktop/` merged into main), dual-mode JME with two-way incremental sync, built-in desktop JME + CC Switch read-only cost governance + unified desktop model sync, Expo Go single-toggle LAN discovery & pairing, home-screen "Remote Projects" native agent history & resume, one-click macOS Tauri 2 `.app` build |
+| 2026-12-05 | **2.1.1**: Merged Windows Tauri 2 native build script (`desktop/win/build-win-app.ps1`) with all 27 Rust unit tests green, closed security & hygiene items (`WT-1` / `WT-2` / `PB-7`), removed deprecated V1 standalone directories (`jme/`, `pc-bridge/`) and orphan placeholder pages, full-repo test gates passing with 0 failures |
+
+---
+
+## Quick Start
+
+### 1. Start the Mobile App (Expo Go)
+
+```bash
+npm install
+npx tsc --noEmit
+npx expo start --lan
+```
+
+Connect your phone and computer to the same Wi-Fi network, then scan the terminal QR code with Expo Go (add `--tunnel` if local network isolation is active).
+
+### 2. Start the Desktop Client
+
+#### macOS
+
+```bash
+# Development / LAN mode (binds 0.0.0.0:7890 for mobile auto-discovery)
+./desktop/mac/start-mac.sh --lan
+
+# Stop the daemon
+./desktop/mac/stop-mac.sh
+
+# Build macOS native .app in one command (Tauri 2 .app with embedded backend & smoke test)
+./desktop/mac/build-mac-app.sh --install
+```
+
+#### Windows (PowerShell)
+
+```powershell
+# First-time LAN pairing: allow inbound port 7890 in an elevated PowerShell
+New-NetFirewallRule -DisplayName "Jarvis Desktop 7890" -Direction Inbound -Protocol TCP -LocalPort 7890 -Action Allow
+
+# Development / LAN mode
+.\desktop\win\start-win.ps1 -Lan
+
+# Stop the daemon
+.\desktop\win\stop-win.ps1
+
+# Build Windows native installer in one command (Tauri 2 NSIS installer with isolated smoke test)
+.\desktop\win\build-win-app.ps1
+```
+
+### 3. One-Tap Phone-to-Desktop Pairing
+
+1. On your phone, open the app → **Settings** → turn on **"Accept Desktop Connection"**;
+2. On the desktop console, open **"Device Pairing"** → click **"Pair"**;
+3. A **6-digit verification code** modal pops up on the phone; verify that both screens match and tap **"Approve"** to automatically link dual-mode JME memory, model sync, CC Switch cost tracking, and **"Remote Projects"** on the home screen.
+
+> LAN mode should only be used on trusted home or office networks; the console bearer token is stored at `~/.jarvis-desktop/token` (startup scripts never print tokens in plaintext).
+
+### 4. Run Tests
+
+```bash
+# Mobile TypeScript check & full Jest suite (135 suites / 1434 tests)
+npx tsc --noEmit
+npx jest --maxWorkers=2
+
+# Desktop Python daemon tests (252 tests)
+cd desktop/daemon && .venv/bin/python -m pytest -q   # On Windows use .venv\Scripts\python.exe
+
+# Desktop Web console build
+cd desktop/web && npx tsc --noEmit && npm run build
+
+# Desktop Tauri Rust unit tests (27 tests, requires Rust toolchain)
+cd desktop/src-tauri && cargo test
+```
+
+---
+
+## Engineering Constraints
+
+- **Credential Security**: API keys and device tokens are stored only in mobile `expo-secure-store` and protected desktop config directories—never in plaintext logs, regular SQLite tables, or Git.
+- **CC Switch Read-Only Boundary**: Queries strictly use SQLite `?mode=ro` URIs and `Decimal` currency math, hard-blocking any read of `providers.settings_config`.
+- **Process Exit Rule (`PB-1`)**: Agent run completion state and workspace write-lock release rely exclusively on the OS process `wait()` exit code—never on parsing child stdout text.
+- **Zero Expo Go Breakage**: The mobile app remains 100% compatible with Expo Go managed modules without introducing breaking custom native dependencies.
+- **Memory Authority**: JME is the single authoritative memory store (desktop built-in JME when online, local App SQLite fallback with two-way incremental sync when offline); JKG, MCE, and JCP are derived layers with no competing authoritative store.
+- **Public Repository Redline**: Pushing to the public repository requires passing secret, privacy, and local absolute-path scans; legacy databases may only be imported read-only and must never be committed.
+
+## Directory Layout
+
+```text
+app/                  Expo Router mobile screens (Chat / Memory / Cost Control / Settings / Knowledge Graph)
+src/                  Mobile services (dual-mode JME, LAN discovery & pairing, model sync, remote agent client), stores & components
+desktop/daemon/       Desktop Python daemon (embedded JME, agent bridge engine, CC Switch dashboard, model registry & device pairing)
+desktop/web/          Desktop React + TypeScript web console
+desktop/src-tauri/    Tauri 2 cross-platform native shell & system tray (macOS / Windows)
+desktop/mac/          macOS start, stop, LaunchAgent & .app build scripts
+desktop/win/          Windows start, stop, E2E & native NSIS installer build scripts
+tests/                Mobile unit and database tests
+docs/                 Project documentation & roadmaps (including 08-路线图/)
+deliverables/         Milestone delivery and independent audit reports
+```
+
+---
+
+## Future Vision & Roadmap
+
+> Below is the **long-term roadmap and current status**, based on the *JarvisAI Long-Term Product Strategy and R&D Plan V2.0* (2026-12-03; see `docs/08-路线图/`). Future items require code verification and a dedicated task spec before kickoff, with no fixed target dates assumed.
+
+### Long-Term Goal
+
+Build JarvisAI into a user-centric, **local-first personal AI operating system**: combining dual-mode long-term memory, cross-session context, knowledge relationships, a native desktop companion, remote control of local coding agents, intelligent decision-making, safe execution, proactive intelligence, multimodality, and natural voice—while opening its memory core to the ecosystem via [JarvisMind](https://github.com/marcuslong0618/JarvisMind).
+
+### Three-Terminal & Three-Layer Architecture
+
+| Layer | Responsibilities & Representative Modules |
+|---|---|
+| **User Interaction & Client Layer** | Mobile app (iOS / Android Expo Go), lightweight desktop clients (macOS / Windows Tauri 2 native apps), optional Linux remote hub |
+| **Intelligence & Execution Layer** | JAI (intelligence hub), JAR (unified safe execution & approval runtime bridged with desktop agents), JCP, JPA, JMM, JVA |
+| **Memory Infrastructure Layer** | JME (dual-mode unified interface + two-way incremental sync), JMR (privacy/permissions/governance), JKG (derived knowledge graph), MCE (cross-session long-term context) |
+
+### Default Development Order & Current Progress (2026-12-05)
+
+| # | Project | Role | Priority | Status |
+|---|---|---|---|---|
+| 1 | `JKG-INT-02/03/04` | Knowledge graph integration, read-only management & refinement | P0 | ✅ Code baseline landed |
+| 2 | `MCE-01` | Cross-session, cross-project long-term context recovery | P0 | ✅ Code baseline landed |
+| 3 | `JME-API-01 / OPEN-01` | Public API, SDK & standalone open-source memory infrastructure | P1 | ✅ Open-sourced as [JarvisMind](https://github.com/marcuslong0618/JarvisMind) |
+| 4 | `SEC-CLOSURE-01` | Legacy security debt (`PB-1`/`WT-1`/`WT-2`/`JB-1`/`PB-7`) & public repo privacy cleanup | P0 | ✅ Cleared in `v2.1.1` |
+| 5 | `JME-UNIFIED-01` | Dual-mode unified JME (desktop built-in + app offline fallback + two-way sync + legacy read-only import) | P0 | ✅ Shipped in `v2.1.0` |
+| 6 | `DESKTOP-NATIVE-01` | Lightweight Win/Mac native clients (Tauri 2 + built-in JME + CC Switch + native agent sessions) | P0 | ✅ Mac & Win packaging + unit tests passing (`v2.1.1`) |
+| 7 | `MOBILE-CONNECT-01` | Expo Go single-toggle discovery & pairing + home-screen "Remote Projects" resume + two-way model sync | P0 | ✅ Shipped in `v2.1.0`; ongoing real-device polish |
+| 8 | `LINUX-HUB-01` | Linux remote memory server & multi-device relay (for cellular 5G / Tailscale cross-network roaming) | P1 | ⏳ Next phase planned |
+| 9 | `JAI-01` | Intelligence hub: understanding, reasoning, planning, tool orchestration & verification | P1 | ⏳ Planned |
+| 10 | `JAR-01` | Safe execution runtime: L0–L3 permission tiers, idempotency, auditing & high-risk confirmation | P1 | ⏳ Planned (extends desktop bridge engine) |
+| 11 | `JCP-01` | Cognitive profile: derived from JME/JKG, strictly separating facts from system inferences | P2 | ⏳ Planned |
+| 12 | `JPA-01` | Proactive intelligence: 5 progressive permission tiers (observe → suggest → act after approval) | P2 | ⏳ Planned |
+| 13 | `JMM-01` | Multimodal memory: images, audio, video & documents (raw assets separated from structured memory) | P2 | ⏳ Planned |
+| 14 | `JVA-01` | Real-time voice: low-latency interruptible continuous dialogue, wake-word support planned | P2 | ⏳ Planned |
+
+> Priority indicates roadmap order, not risk level or schedule duration.
+
+### Phase Focus
+
+- **Completed Baseline (1–7, through `v2.1.1`)**: Unified mobile Expo App + Mac/Win Tauri 2 native desktop monorepo with two-way JME sync, single-toggle LAN discovery & pairing, unified desktop model management, CC Switch read-only cost dashboard, home-screen "Remote Projects" native agent resume, and zero remaining legacy security debt.
+- **Next Phase (8: `LINUX-HUB-01`)**: Optional standalone Linux Docker deployment and reverse persistent relay so multi-device workflows (office Windows + home Mac) and cellular 5G roaming remain seamless even when a desktop sleeps.
+- **Long-Term Intelligence & Action Phases (9–14)**: Evolve JAI decision-making, JAR safe execution runtime (L0–L3 tiers), JCP derived cognitive profile, JPA authorized proactive assistance, JMM multimodal memory, and JVA real-time voice interaction.
+
+### Cross-Cutting Architectural Constraints
+
+1. JME is the single authoritative memory store (desktop built-in JME online, app local store offline with two-way sync); JKG, MCE, and JCP are derived layers with no second authoritative database.
+2. JMR governs privacy, permissions, policy, and auditing uniformly; no entry point may bypass it.
+3. JME v6 Schema remains frozen; any schema change or production migration requires explicit approval plus a backup and rollback plan.
+4. Rule-based extraction takes precedence over LLM extraction; PII stays out of the knowledge graph by default, and credentials are never admitted.
+5. Actor strings alone do not constitute identity authentication; external web pages, files, tools, and agent outputs are treated as untrusted input (with tag sanitization and SSRF guards enforced).
+6. Mobile preserves Expo Go compatibility; CC Switch remains strictly read-only with `settings_config` isolated; executor exit codes trust only process `wait()` (`PB-1`).
+7. Commits and pushes to the public repository must pass secret and privacy scanning gates.
+
+### Engineering Quality Direction
+
+Five-tier testing (unit, integration, API contract, security, end-to-end) paired with memory-specific suites (offline two-way sync, forget closure, cross-project isolation, online backup & restore); SQLite Online Backup API for consistent backups and recovery drills; gradual OpenTelemetry adoption (never logging plaintext credentials or sensitive payloads); continuous prompt-injection and automated-execution risk assessment guided by NIST AI RMF and OWASP API Security Top 10.
+
+### Exit Criteria Between Phases
+
+Each phase must complete design, implementation, full test suites (0 failures), independent read-only auditing (including out-of-project probes), and public-repo privacy gates—never treating "code written" as done. With `v2.1.1` achieving full-stack green test gates and Mac/Win packaging scripts, the focus before `LINUX-HUB-01` is daily real-device stability and multi-device switching polish.
