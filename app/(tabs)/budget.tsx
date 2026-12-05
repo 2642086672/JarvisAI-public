@@ -26,6 +26,7 @@ import {
 import { CostSettingsSection } from '@/components/cost/CostSettingsSection';
 import { OverviewTrend } from '@/components/cost/OverviewTrend';
 import { RecentDetails } from '@/components/cost/RecentDetails';
+import { JaiVizRenderer } from '@/components/viz/JaiVizRenderer';
 import {
   formatCnyFromYuan,
   formatUsdCny,
@@ -840,6 +841,21 @@ function PcBreakdown({
 
   return (
     <>
+      {summary.byApp.length > 0 ? (
+        <JaiVizRenderer
+          spec={{
+            type: 'breakdown_bar',
+            title: '电脑端工具花费占比',
+            segments: summary.byApp.map((item) => {
+              const label = ccSwitchAppLabel(item.appType) || item.appType || '未知工具';
+              return {
+                label: `${label} ($${item.totalCostUsd.toFixed(2)})`,
+                value: Math.max(0, item.totalCostUsd),
+              };
+            }),
+          }}
+        />
+      ) : null}
       <CostBreakdownCard
         emptyText="最近同步范围内没有按工具的电脑端用量。"
         footer="工具名按 app_type 映射（OpenCode / Codex / Claude Code / WorkBuddy / ZCode / DSH），未知类型原样回显。"

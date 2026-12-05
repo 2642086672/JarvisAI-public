@@ -1,6 +1,7 @@
 import type { UsageStats } from '@/services/providers/openAICompatibleAdapter';
 import type { ChatMessage } from '@/types/chat';
 import type { Persona } from '@/types/persona';
+import type { VizSpec } from '@/components/viz/vizSchema';
 import { useCcSwitchCostStore } from '@/stores/ccSwitchCostStore';
 import { ToolExecutionError } from '@/types/tools';
 import { redact } from '@/utils/redact';
@@ -84,7 +85,59 @@ function cloneTrace(trace: JaiExecutionTrace): JaiExecutionTrace {
     ...(trace.visualData === undefined
       ? {}
       : { visualData: trace.visualData }),
+    ...(trace.vizSpecs === undefined
+      ? {}
+      : { vizSpecs: trace.vizSpecs }),
   };
+}
+
+function buildCostVizSpecs(visual: JaiCostBreakdownVisualData): VizSpec[] {
+  const specs: VizSpec[] = [
+    {
+      type: 'metric_grid',
+      title: visual.title,
+      items: [
+        {
+          label: '手机端（本地）',
+          value: visual.mobile.costCny,
+          subtext: `${visual.mobile.totalTokens.toLocaleString()} tok · ${visual.mobile.requests} 次`,
+          tone: 'accent',
+        },
+        {
+          label: '电脑端（CC Switch）',
+          value: visual.desktop.connected
+            ? `$${visual.desktop.todayUsd.toFixed(4)}`
+            : '未连接',
+          subtext: visual.desktop.connected
+            ? `${visual.desktop.totalTokens.toLocaleString()} tok · 月 $${visual.desktop.monthUsd.toFixed(2)}`
+            : '未配对或离线',
+          tone: visual.desktop.connected ? 'good' : 'default',
+        },
+      ],
+    },
+    {
+      type: 'breakdown_bar',
+      title: '双端 Token 占比',
+      segments: [
+        { label: '手机端', value: visual.mobile.totalTokens, color: '#007AFF' },
+        ...(visual.desktop.connected
+          ? [{ label: '电脑端', value: visual.desktop.totalTokens, color: '#5856D6' }]
+          : []),
+      ],
+    },
+  ];
+  if (visual.dailyTrend.length > 0) {
+    specs.push({
+      type: 'bar_chart',
+      title: `近 ${visual.dailyTrend.length} 天趋势`,
+      items: visual.dailyTrend.map((pt) => ({
+        label: pt.label,
+        value: pt.tokens,
+        unit: 'tok',
+      })),
+    });
+  }
+  return specs;
 }
 
 function parseCostCnyNumber(label: string): number {
@@ -430,6 +483,7 @@ export class JaiOrchestrator {
             const visual = extractCostVisualData(toolOutput);
             if (visual !== null) {
               trace.visualData = visual;
+              trace.vizSpecs = buildCostVizSpecs(visual);
             }
           }
           stepPassed = true;

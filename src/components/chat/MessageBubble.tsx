@@ -7,6 +7,11 @@ import type { JaiExecutionTrace } from '@/services/jai/types';
 import { formatClock } from '@/utils/format';
 import { JaiPlanTraceCard } from '@/components/JaiPlanTraceCard';
 import { JaiVisualChartCard } from '@/components/JaiVisualChartCard';
+import {
+  JaiVizPendingPlaceholder,
+  JaiVizRenderer,
+} from '@/components/viz/JaiVizRenderer';
+import { splitContentWithViz } from '@/components/viz/vizSchema';
 import { MarkdownText } from './MarkdownText';
 import { ToolCallTraceBar } from './ToolCallTraceBar';
 
@@ -70,7 +75,13 @@ export function MessageBubble({
           trace={jaiTrace}
         />
       ) : null}
-      {!isUser && jaiTrace?.visualData !== undefined && jaiTrace.visualData !== null ? (
+      {!isUser && jaiTrace?.vizSpecs !== undefined && jaiTrace.vizSpecs.length > 0 ? (
+        <View style={{ width: '100%', maxWidth: '94%' }}>
+          {jaiTrace.vizSpecs.map((spec, idx) => (
+            <JaiVizRenderer key={`trace-viz-${idx}`} spec={spec} />
+          ))}
+        </View>
+      ) : !isUser && jaiTrace?.visualData !== undefined && jaiTrace.visualData !== null ? (
         <JaiVisualChartCard data={jaiTrace.visualData} />
       ) : null}
       {!isUser && toolTraces !== undefined && toolTraces.length > 0 ? (
@@ -116,7 +127,17 @@ export function MessageBubble({
               {message.content}
             </Text>
           ) : (
-            <MarkdownText content={message.content} />
+            <View style={{ gap: 6 }}>
+              {splitContentWithViz(message.content).map((seg, idx) => {
+                if (seg.kind === 'markdown') {
+                  return <MarkdownText content={seg.text} key={`md-${idx}`} />;
+                }
+                if (seg.kind === 'viz') {
+                  return <JaiVizRenderer key={`viz-${idx}`} spec={seg.spec} />;
+                }
+                return <JaiVizPendingPlaceholder key={`pend-${idx}`} />;
+              })}
+            </View>
           )
         ) : (
           <Text

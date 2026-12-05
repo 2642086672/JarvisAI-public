@@ -1,4 +1,5 @@
 import type { AdapterMessage, UsageStats } from '@/services/providers/openAICompatibleAdapter';
+import type { VizSpec } from '@/components/viz/vizSchema';
 
 /**
  * JAI-01：Jarvis Agent Intelligence 核心类型与冻结契约。
@@ -126,6 +127,7 @@ export interface JaiExecutionTrace {
   degradedToDirectChat?: boolean;
   aborted?: boolean;
   visualData?: JaiVisualData | null;
+  vizSpecs?: VizSpec[];
 }
 
 export interface JaiCompletionRequest {
