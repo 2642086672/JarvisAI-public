@@ -4,6 +4,12 @@ import {
   requiresUserApproval,
   sanitizeUntrustedToolOutput,
 } from '@/services/jai/toolRegistry';
+import {
+  setCostCenterReader,
+  type CostCenterReader,
+} from '@/services/cost/costCenterProvider';
+import { useCcSwitchCostStore } from '@/stores/ccSwitchCostStore';
+import type { CostCenterSnapshot } from '@/types/cost';
 import type {
   MemoryCreateInput,
   MemoryPage,
@@ -141,5 +147,144 @@ describe('JAI toolRegistry', () => {
         content: expect.not.stringContaining('sk-1234567890abcdef'),
       }),
     );
+  });
+
+  it('cost_summary returns both mobile and desktop_cc_switch real data (connected & disconnected)', async () => {
+    const fakeSnapshot: CostCenterSnapshot = {
+      generatedAt: 1000,
+      range: 'today',
+      today: { requests: 4, costMicroCny: 250_000, inputTokens: 1500, outputTokens: 600 },
+      month: { requests: 12, costMicroCny: 900_000, inputTokens: 5000, outputTokens: 2000 },
+      total: { requests: 20, costMicroCny: 1_500_000, inputTokens: 8000, outputTokens: 3000 },
+      budget: {
+        dev: {
+          key: 'dev',
+          label: '开发预算',
+          configured: true,
+          totalMicroCny: 20_000_000,
+          usedMicroCny: 1_500_000,
+          reservedMicroCny: 0,
+          remainingMicroCny: 18_500_000,
+          usageRatio: 0.075,
+        },
+        daily: {
+          key: 'daily',
+          label: '日预算',
+          configured: false,
+          totalMicroCny: null,
+          usedMicroCny: null,
+          reservedMicroCny: null,
+          remainingMicroCny: null,
+          usageRatio: null,
+        },
+        monthly: {
+          key: 'monthly',
+          label: '月预算',
+          configured: false,
+          totalMicroCny: null,
+          usedMicroCny: null,
+          reservedMicroCny: null,
+          remainingMicroCny: null,
+          usageRatio: null,
+        },
+        perRequest: {
+          key: 'perRequest',
+          label: '单次预算',
+          configured: false,
+          totalMicroCny: null,
+          usedMicroCny: null,
+          reservedMicroCny: null,
+          remainingMicroCny: null,
+          usageRatio: null,
+        },
+      },
+      governance: {
+        level: 'ok',
+        hardStop: false,
+        abnormalRecords: [],
+      },
+      records: [],
+      hasUsage: true,
+    };
+
+    const fakeReader: CostCenterReader = {
+      loadSnapshot: async () => fakeSnapshot,
+    };
+    setCostCenterReader(fakeReader);
+
+    try {
+      // 1) Desktop CC Switch connected
+      useCcSwitchCostStore.setState({
+        status: 'ready',
+        message: null,
+        summary: {
+          available: true,
+          reason: null,
+          days: 30,
+          currency: 'USD',
+          asOf: '2026-12-05T15:00:00Z',
+          totals: {
+            todayUsd: 0.42,
+            monthUsd: 3.15,
+            rangeUsd: 3.15,
+            requestCount: 18,
+            inputTokens: 12000,
+            outputTokens: 4000,
+            cacheReadTokens: 1000,
+            cacheCreationTokens: 0,
+            totalTokens: 17000,
+          },
+          byApp: [],
+          byModel: [],
+          dailyTrend: [],
+        },
+      });
+
+      const registry = createDefaultJaiToolRegistry();
+      const connectedRes = await registry.execute(
+        'cost_summary',
+        { range: 'today' },
+        { signal: new AbortController().signal, timeoutMs: 5000 },
+      );
+      const connectedJson = JSON.parse(
+        connectedRes.content
+          .replace(/^<web-tool-result\b[^>]*>\n/, '')
+          .replace(/\n<\/web-tool-result>$/, ''),
+      ) as {
+        dataSource: string;
+        mobile: { requests: number; totalTokens: number };
+        desktop_cc_switch: { connected: boolean; todayUsd: number; totalTokens: number };
+      };
+
+      expect(connectedJson.dataSource).toContain('真实');
+      expect(connectedJson.mobile.requests).toBe(4);
+      expect(connectedJson.mobile.totalTokens).toBe(2100);
+      expect(connectedJson.desktop_cc_switch.connected).toBe(true);
+      expect(connectedJson.desktop_cc_switch.todayUsd).toBe(0.42);
+      expect(connectedJson.desktop_cc_switch.totalTokens).toBe(17000);
+
+      // 2) Desktop disconnected
+      useCcSwitchCostStore.setState({
+        status: 'unavailable',
+        summary: null,
+        message: '未连接电脑端',
+      });
+      const disconnectedRes = await registry.execute(
+        'cost_summary',
+        { range: 'today' },
+        { signal: new AbortController().signal, timeoutMs: 5000 },
+      );
+      const disconnectedJson = JSON.parse(
+        disconnectedRes.content
+          .replace(/^<web-tool-result\b[^>]*>\n/, '')
+          .replace(/\n<\/web-tool-result>$/, ''),
+      ) as {
+        desktop_cc_switch: { connected: boolean; reason?: string };
+      };
+      expect(disconnectedJson.desktop_cc_switch.connected).toBe(false);
+    } finally {
+      setCostCenterReader(null);
+      useCcSwitchCostStore.getState().reset();
+    }
   });
 });

@@ -42,7 +42,17 @@ const SIMPLE_DIRECT_CHAT_PATTERNS: readonly RegExp[] = [
 const AMBIGUOUS_ACTION_HINTS =
   /(帮我|请|能否|可以|分析|对比|规划|调查|检查|核实|汇总|整理)/;
 
-export function classifyIntentByRules(userMessage: string): RuleClassification {
+const SHORT_FOLLOWUP_PATTERN =
+  /(电脑|手机|分别|具体|详细|展开|对比|还有|呢|多少|哪个|哪些)/i;
+
+export interface ClassifyIntentOptions {
+  previousTurnUsedTools?: boolean;
+}
+
+export function classifyIntentByRules(
+  userMessage: string,
+  options?: ClassifyIntentOptions,
+): RuleClassification {
   const text = userMessage.trim();
   if (text.length === 0) {
     return { intent: 'direct_chat', confident: true };
@@ -58,6 +68,15 @@ export function classifyIntentByRules(userMessage: string): RuleClassification {
     if (pattern.test(text)) {
       return { intent: 'memory_qa', confident: true };
     }
+  }
+
+  // 短追问承接上下文：上一轮刚执行过工具时，避免追问「电脑呢」「详细呢」退回 direct_chat。
+  if (
+    options?.previousTurnUsedTools === true &&
+    text.length <= 20 &&
+    SHORT_FOLLOWUP_PATTERN.test(text)
+  ) {
+    return { intent: 'plan_and_act', confident: true };
   }
 
   for (const pattern of SIMPLE_DIRECT_CHAT_PATTERNS) {
@@ -81,6 +100,7 @@ export function classifyIntentByRules(userMessage: string): RuleClassification {
 
 export interface RouteIntentParams {
   userMessage: string;
+  previousTurnUsedTools?: boolean;
   complete?: JaiCompletionFn;
   signal: AbortSignal;
 }
@@ -126,7 +146,9 @@ export async function routeIntent(
     return { intent: 'direct_chat', source: 'fallback' };
   }
 
-  const rule = classifyIntentByRules(params.userMessage);
+  const rule = classifyIntentByRules(params.userMessage, {
+    previousTurnUsedTools: params.previousTurnUsedTools,
+  });
   if (rule.confident) {
     return { intent: rule.intent, source: 'rule' };
   }

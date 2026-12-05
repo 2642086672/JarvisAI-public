@@ -4,7 +4,7 @@ import type { AdapterMessage } from '@/services/providers/openAICompatibleAdapte
 import type { ChatMessage } from '@/types/chat';
 import type { Persona } from '@/types/persona';
 import type { JaiToolDefinition } from './toolRegistry';
-import type { IntentCategory } from './types';
+import type { IntentCategory, JaiExecutionTrace } from './types';
 
 /**
  * JAI-01：上下文装配器。
@@ -25,6 +25,7 @@ export interface AssembleJaiContextParams {
   projectId?: string | null;
   tools: readonly JaiToolDefinition[];
   stepFindings?: readonly string[];
+  lastVerifiedTrace?: JaiExecutionTrace | null;
   honestyInstruction?: string | null;
   contextWindowTokens: number;
   maxOutputTokens: number;
@@ -59,9 +60,32 @@ export function assembleJaiContext(
     );
   }
 
+  if (params.lastVerifiedTrace !== undefined && params.lastVerifiedTrace !== null) {
+    const succeededSteps = params.lastVerifiedTrace.steps.filter(
+      (step) => step.status === 'succeeded',
+    );
+    if (succeededSteps.length > 0) {
+      const lines = succeededSteps.map((step) => {
+        const preview = step.outputPreview ?? step.summary ?? '已完成';
+        return `- ${step.title} (${step.toolName ?? 'tool'}): ${preview}`;
+      });
+      sections.push(
+        [
+          '[上轮真实工具查询摘要]',
+          ...lines,
+          '以上为 Jarvis 真实工具查询结果。在后续追问中请基于上述真实事实回答，切勿否认或推翻上轮已查到的真实数据。',
+        ].join('\n'),
+      );
+    }
+  }
+
   if (params.stepFindings !== undefined && params.stepFindings.length > 0) {
     sections.push(
-      ['[已执行步骤与观测结果]', ...params.stepFindings].join('\n\n'),
+      [
+        '[已执行步骤与观测结果]',
+        ...params.stepFindings,
+        '以上为 Jarvis 真实工具查询结果，请直接基于真实数据回答，不要自我怀疑或否认已查到的数据。',
+      ].join('\n\n'),
     );
   }
 

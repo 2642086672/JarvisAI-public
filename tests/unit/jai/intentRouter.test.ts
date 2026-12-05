@@ -86,4 +86,27 @@ describe('JAI intentRouter', () => {
     });
     expect(fallback).toEqual({ intent: 'direct_chat', source: 'fallback' });
   });
+
+  it('routes short follow-up questions to plan_and_act when previousTurnUsedTools is true', async () => {
+    const complete = jest.fn<JaiCompletionFn>();
+    const controller = new AbortController();
+
+    expect(classifyIntentByRules('电脑呢', { previousTurnUsedTools: false })).toEqual({
+      intent: 'direct_chat',
+      confident: true,
+    });
+    expect(classifyIntentByRules('电脑呢', { previousTurnUsedTools: true })).toEqual({
+      intent: 'plan_and_act',
+      confident: true,
+    });
+    expect(
+      await routeIntent({
+        userMessage: '分别详细说说',
+        previousTurnUsedTools: true,
+        complete,
+        signal: controller.signal,
+      }),
+    ).toEqual({ intent: 'plan_and_act', source: 'rule' });
+    expect(complete).not.toHaveBeenCalled();
+  });
 });

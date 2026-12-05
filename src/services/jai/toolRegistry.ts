@@ -1,5 +1,6 @@
 import { readCostCenterSnapshot } from '@/services/cost/costCenterProvider';
 import { formatCnyAmount } from '@/services/cost/costCenterMath';
+import { useCcSwitchCostStore } from '@/stores/ccSwitchCostStore';
 import type { UnifiedJmeService } from '@/services/memory/unifiedJmeService';
 import { wrapUntrustedResult } from '@/services/tools/htmlText';
 import type { ToolRegistry as LegacyToolRegistry } from '@/services/tools/registry';
@@ -232,10 +233,32 @@ export class JaiToolRegistry {
   }
 }
 
+export interface DesktopCcSwitchCostInfo {
+  connected: boolean;
+  source?: string;
+  days?: number;
+  asOf?: string | null;
+  todayUsd?: number;
+  monthUsd?: number;
+  rangeUsd?: number;
+  requestCount?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  todayPoint?: {
+    date: string;
+    requestCount: number;
+    totalCostUsd: number;
+    totalTokens?: number;
+  } | null;
+  reason?: string;
+}
+
 export interface DefaultJaiToolRegistryDeps {
   legacyToolRegistry?: LegacyToolRegistry;
   getUnifiedJmeService?: () => Promise<UnifiedJmeService | null>;
   readCostSummary?: (range: 'today' | 'month' | 'all') => Promise<string>;
+  readDesktopCostSummary?: () => Promise<DesktopCcSwitchCostInfo>;
   readPcBridgeStatus?: (context: ToolExecutionContext) => Promise<ToolExecutionResult>;
   dispatchRemoteAgent?: (
     args: { projectId: string; message: string; sessionId?: string },
@@ -359,11 +382,12 @@ export function createDefaultJaiToolRegistry(
     },
   });
 
-  // 5. cost_summary (L0) — 复用移动端成本统计服务
+  // 5. cost_summary (L0) — 同时返回手机端本地 SQLite 与桌面端 CC Switch 真实数据
   registry.register({
     name: 'cost_summary',
     label: '查询成本',
-    description: '查询本地 AI 调用成本统计与开发预算使用情况。',
+    description:
+      '查询手机端本地 AI 调用成本/Token 用量与已配对桌面端 CC Switch 统计（真实本地/桌面数据）。',
     riskLevel: 'L0',
     allowedArgKeys: ['range'],
     requiredArgKeys: [],
@@ -377,6 +401,7 @@ export function createDefaultJaiToolRegistry(
         const text = await deps.readCostSummary(range);
         return { content: text, summary: `已查询${range}成本` };
       }
+
       const snapshot = await readCostCenterSnapshot({ range });
       const totals =
         range === 'today'
@@ -385,19 +410,38 @@ export function createDefaultJaiToolRegistry(
             ? snapshot.month
             : snapshot.total;
       const dev = snapshot.budget.dev;
-      const budgetText = dev.configured
-        ? `开发预算：已用 ${formatCnyAmount(dev.usedMicroCny ?? 0)} / 总额 ${formatCnyAmount(dev.totalMicroCny ?? 0)}，剩余 ${formatCnyAmount(dev.remainingMicroCny ?? 0)}`
-        : '开发预算：未配置';
-      const content = [
-        `统计范围：${range}`,
-        `请求数：${totals.requests} 次`,
-        `总花费：${formatCnyAmount(totals.costMicroCny)}`,
-        `Token：输入 ${totals.inputTokens} / 输出 ${totals.outputTokens}`,
-        budgetText,
-      ].join('\n');
+      const mobile = {
+        source: '手机端本地 SQLite 账本（真实统计）',
+        range,
+        requests: totals.requests,
+        costCny: formatCnyAmount(totals.costMicroCny),
+        inputTokens: totals.inputTokens,
+        outputTokens: totals.outputTokens,
+        totalTokens: totals.inputTokens + totals.outputTokens,
+        devBudget: dev.configured
+          ? {
+              used: formatCnyAmount(dev.usedMicroCny ?? 0),
+              total: formatCnyAmount(dev.totalMicroCny ?? 0),
+              remaining: formatCnyAmount(dev.remainingMicroCny ?? 0),
+            }
+          : null,
+      };
+
+      const desktop_cc_switch = deps.readDesktopCostSummary
+        ? await deps.readDesktopCostSummary()
+        : await readDefaultDesktopCcSwitchCost();
+
+      const payload = {
+        dataSource: 'Jarvis 真实本地 SQLite 账本与桌面端 CC Switch 统计',
+        mobile,
+        desktop_cc_switch,
+      };
+      const desktopBadge = desktop_cc_switch.connected
+        ? ` · 电脑端 $${(desktop_cc_switch.todayUsd ?? 0).toFixed(4)}`
+        : ' · 电脑端未连接';
       return {
-        content,
-        summary: `${totals.requests} 次请求 · ${formatCnyAmount(totals.costMicroCny)}`,
+        content: JSON.stringify(payload, null, 2),
+        summary: `手机 ${totals.requests} 次 (${formatCnyAmount(totals.costMicroCny)})${desktopBadge}`,
       };
     },
   });
@@ -455,4 +499,79 @@ export function createDefaultJaiToolRegistry(
   });
 
   return registry;
+}
+
+function localDateIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+async function readDefaultDesktopCcSwitchCost(): Promise<DesktopCcSwitchCostInfo> {
+  try {
+    const initial = useCcSwitchCostStore.getState();
+    if (initial.summary === null && initial.status === 'idle') {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const timeout = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, 2_500);
+      });
+      try {
+        await Promise.race([initial.sync(30), timeout]);
+      } finally {
+        if (timer !== null) {
+          clearTimeout(timer);
+        }
+      }
+    }
+
+    const current = useCcSwitchCostStore.getState();
+    const summary = current.summary;
+    if (summary === null || !summary.available) {
+      return {
+        connected: false,
+        reason: current.message ?? '未连接电脑端或 CC Switch 数据不可用',
+      };
+    }
+
+    const todayKey = localDateIso();
+    const matchedToday = summary.dailyTrend.find((pt) => pt.date === todayKey) ?? null;
+    const totalTokens =
+      summary.totals.totalTokens ??
+      summary.totals.inputTokens +
+        summary.totals.outputTokens +
+        summary.totals.cacheReadTokens +
+        summary.totals.cacheCreationTokens;
+
+    return {
+      connected: true,
+      source: '桌面端 CC Switch 统计（真实数据）',
+      days: summary.days,
+      asOf: summary.asOf,
+      todayUsd: summary.totals.todayUsd,
+      monthUsd: summary.totals.monthUsd,
+      rangeUsd: summary.totals.rangeUsd,
+      requestCount: summary.totals.requestCount,
+      inputTokens: summary.totals.inputTokens,
+      outputTokens: summary.totals.outputTokens,
+      totalTokens,
+      todayPoint:
+        matchedToday === null
+          ? null
+          : {
+              date: matchedToday.date,
+              requestCount: matchedToday.requestCount,
+              totalCostUsd: matchedToday.totalCostUsd,
+              ...(matchedToday.totalTokens === undefined
+                ? {}
+                : { totalTokens: matchedToday.totalTokens }),
+            },
+    };
+  } catch {
+    return {
+      connected: false,
+      reason: '读取桌面端 CC Switch 统计失败',
+    };
+  }
 }
