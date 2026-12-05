@@ -14,6 +14,8 @@ import type {
   BreakdownBarSpec,
   ChecklistSpec,
   ComparisonTableSpec,
+  KeyValueCardSpec,
+  LineChartSpec,
   MetricGridSpec,
   TimelineStepsSpec,
   VizSpec,
@@ -459,7 +461,153 @@ export function JaiVizRenderer({ spec }: { spec: VizSpec }) {
       return <TimelineStepsCard spec={spec} />;
     case 'checklist':
       return <ChecklistCard spec={spec} />;
+    case 'line_chart':
+      return <LineChartCard spec={spec} />;
+    case 'key_value_card':
+      return <KeyValueCard spec={spec} />;
   }
+}
+
+const LINE_HEIGHT = 76;
+
+function LineChartCard({ spec }: { spec: LineChartSpec }) {
+  const theme = useColorTheme();
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const minVal = spec.points.reduce((m, p) => Math.min(m, p.value), spec.points[0]?.value ?? 0);
+  const maxVal = spec.points.reduce((m, p) => Math.max(m, p.value), spec.points[0]?.value ?? 0);
+  const span = maxVal - minVal;
+  const lineColor =
+    spec.trend === 'up'
+      ? '#34C759'
+      : spec.trend === 'down'
+        ? '#FF3B30'
+        : theme.colors.accent;
+  const activePoint =
+    selectedIdx !== null ? spec.points[selectedIdx] : spec.points[spec.points.length - 1];
+
+  return (
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: theme.colors.bgElevated,
+          borderColor: theme.colors.cardBorder,
+        },
+      ]}
+      testID="jai-viz-line-chart"
+    >
+      <Text style={[styles.cardTitle, { color: theme.colors.text }]}>{spec.title}</Text>
+      {activePoint !== undefined ? (
+        <Text
+          numberOfLines={1}
+          style={[styles.barDetail, { color: lineColor }]}
+          testID="jai-viz-line-detail"
+        >
+          {activePoint.label}：{activePoint.value}
+          {spec.unit ? ` ${spec.unit}` : ''}
+        </Text>
+      ) : null}
+      <View style={styles.lineArea}>
+        {spec.points.map((pt, idx) => {
+          const norm = span > 0 ? (pt.value - minVal) / span : 0.5;
+          const heightPx = Math.max(8, Math.round(12 + norm * (LINE_HEIGHT - 20)));
+          const isSelected = selectedIdx === idx;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              key={`${pt.label}-${idx}`}
+              onPress={() => setSelectedIdx(idx)}
+              style={styles.lineCol}
+              testID={`jai-viz-line-node-${idx}`}
+            >
+              <View style={styles.lineTrack}>
+                <View
+                  style={[
+                    styles.lineAreaBar,
+                    {
+                      height: heightPx,
+                      backgroundColor: lineColor,
+                      opacity: isSelected ? 0.34 : 0.16,
+                    },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.lineDot,
+                    {
+                      bottom: heightPx - 4,
+                      backgroundColor: lineColor,
+                      borderColor: theme.colors.bgElevated,
+                      transform: [{ scale: isSelected ? 1.35 : 1 }],
+                    },
+                  ]}
+                />
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.barAxis,
+                  { color: isSelected ? lineColor : theme.colors.textTertiary },
+                ]}
+              >
+                {pt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function KeyValueCard({ spec }: { spec: KeyValueCardSpec }) {
+  const theme = useColorTheme();
+  return (
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: theme.colors.bgElevated,
+          borderColor: theme.colors.cardBorder,
+        },
+      ]}
+      testID="jai-viz-key-value"
+    >
+      <Text style={[styles.cardTitle, { color: theme.colors.text }]}>{spec.title}</Text>
+      <View style={styles.kvList}>
+        {spec.rows.map((row, idx) => (
+          <View
+            key={`${row.label}-${idx}`}
+            style={[
+              styles.kvRow,
+              idx > 0
+                ? {
+                    borderTopColor: theme.colors.separator,
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                  }
+                : null,
+            ]}
+          >
+            <Text style={[styles.kvLabel, { color: theme.colors.textSecondary }]}>
+              {row.label}
+            </Text>
+            <View style={styles.kvRight}>
+              {row.badge ? (
+                <View style={[styles.badge, { backgroundColor: theme.colors.bgSecondary }]}>
+                  <Text style={[styles.badgeText, { color: theme.colors.accent }]}>
+                    {row.badge}
+                  </Text>
+                </View>
+              ) : null}
+              <Text style={[styles.kvValue, { color: theme.colors.text }]}>
+                {row.value}
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -663,5 +811,59 @@ const styles = StyleSheet.create({
   checkText: {
     ...typography.caption,
     flex: 1,
+  },
+  lineArea: {
+    alignItems: 'flex-end',
+    flexDirection: 'row',
+    gap: 6,
+    paddingTop: spacing.xs,
+  },
+  lineCol: {
+    alignItems: 'center',
+    flex: 1,
+    gap: 4,
+  },
+  lineTrack: {
+    alignItems: 'center',
+    height: LINE_HEIGHT,
+    justifyContent: 'flex-end',
+    position: 'relative',
+    width: '100%',
+  },
+  lineAreaBar: {
+    borderTopLeftRadius: 3,
+    borderTopRightRadius: 3,
+    maxWidth: 20,
+    width: '62%',
+  },
+  lineDot: {
+    borderRadius: 5,
+    borderWidth: 1.5,
+    height: 9,
+    position: 'absolute',
+    width: 9,
+  },
+  kvList: {
+    gap: 2,
+  },
+  kvRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingVertical: 6,
+  },
+  kvLabel: {
+    ...typography.caption,
+    flexShrink: 1,
+  },
+  kvRight: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  kvValue: {
+    ...typography.caption,
+    fontWeight: '600',
   },
 });

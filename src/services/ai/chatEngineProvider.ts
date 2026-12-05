@@ -107,6 +107,7 @@ export async function initializeChatEngine(): Promise<ChatEngine> {
 
     const jaiToolRegistry = createDefaultJaiToolRegistry({
       legacyToolRegistry,
+      fetchImpl: streamFetch,
       getUnifiedJmeService: async () => {
         try {
           const runtime = await initializeUnifiedMemory();

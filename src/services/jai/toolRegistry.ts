@@ -4,6 +4,10 @@ import { useCcSwitchCostStore } from '@/stores/ccSwitchCostStore';
 import type { UnifiedJmeService } from '@/services/memory/unifiedJmeService';
 import { wrapUntrustedResult } from '@/services/tools/htmlText';
 import type { ToolRegistry as LegacyToolRegistry } from '@/services/tools/registry';
+import { createMarketQuoteTool } from '@/services/tools/marketQuoteTool';
+import { createWeatherTool } from '@/services/tools/weatherTool';
+import { createSmartCalcTool } from '@/services/tools/smartCalcTool';
+import type { FetchLike } from '@/services/tools/webFetchTool';
 import {
   DEFAULT_TOOL_TIMEOUT_MS,
   ToolExecutionError,
@@ -30,6 +34,9 @@ export const TOOL_RISK_LEVELS: Readonly<Record<string, RiskLevel>> = {
   web_fetch: 'L0',
   cost_summary: 'L0',
   pc_bridge_status: 'L0',
+  market_quote: 'L0',
+  weather_forecast: 'L0',
+  smart_calc: 'L0',
   memory_write: 'L1',
   remote_agent_dispatch: 'L2',
 };
@@ -79,6 +86,9 @@ const TOOL_LABELS: Readonly<Record<string, string>> = {
   web_fetch: '读取网页',
   cost_summary: '查询成本',
   pc_bridge_status: '电脑状态',
+  market_quote: '实时行情',
+  weather_forecast: '天气预报',
+  smart_calc: '本地计算',
   remote_agent_dispatch: '远程派发任务',
 };
 
@@ -256,6 +266,7 @@ export interface DesktopCcSwitchCostInfo {
 
 export interface DefaultJaiToolRegistryDeps {
   legacyToolRegistry?: LegacyToolRegistry;
+  fetchImpl?: FetchLike;
   getUnifiedJmeService?: () => Promise<UnifiedJmeService | null>;
   readCostSummary?: (range: 'today' | 'month' | 'all') => Promise<string>;
   readDesktopCostSummary?: () => Promise<DesktopCcSwitchCostInfo>;
@@ -496,6 +507,57 @@ export function createDefaultJaiToolRegistry(
         context,
       );
     },
+  });
+
+  // 8. market_quote (L0) — 免 Key 实时行情
+  const marketQuote = createMarketQuoteTool(deps.fetchImpl);
+  registry.register({
+    name: marketQuote.name,
+    label: '实时行情',
+    description: marketQuote.description,
+    riskLevel: 'L0',
+    allowedArgKeys: ['query', 'range'],
+    requiredArgKeys: ['query'],
+    timeoutMs: marketQuote.timeoutMs,
+    execute: (args, context) =>
+      marketQuote.execute(args as { query: string; range?: string }, context),
+  });
+
+  // 9. weather_forecast (L0) — 免 Key 天气预报
+  const weather = createWeatherTool(deps.fetchImpl);
+  registry.register({
+    name: weather.name,
+    label: '天气预报',
+    description: weather.description,
+    riskLevel: 'L0',
+    allowedArgKeys: ['city'],
+    requiredArgKeys: ['city'],
+    timeoutMs: weather.timeoutMs,
+    execute: (args, context) => weather.execute(args as { city: string }, context),
+  });
+
+  // 10. smart_calc (L0) — 纯本地安全计算
+  const smartCalc = createSmartCalcTool();
+  registry.register({
+    name: smartCalc.name,
+    label: '本地计算',
+    description: smartCalc.description,
+    riskLevel: 'L0',
+    allowedArgKeys: [
+      'mode',
+      'expression',
+      'principal',
+      'monthlyContribution',
+      'principalWan',
+      'annualRatePct',
+      'years',
+      'value',
+      'fromUnit',
+      'toUnit',
+    ],
+    requiredArgKeys: ['mode'],
+    timeoutMs: smartCalc.timeoutMs,
+    execute: (args, context) => smartCalc.execute(args, context),
   });
 
   return registry;

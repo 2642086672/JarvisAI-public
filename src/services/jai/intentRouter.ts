@@ -16,8 +16,15 @@ export interface RuleClassification {
 const COST_PATTERN =
   /(token|用量|消耗|账单|花了多少|用了多少|成本|费用|预算|cost\s*summary|spending|budget\s*status)/i;
 
+const CALC_PATTERN =
+  /(房贷|等额本息|月供|复利|定投|年化收益|换算|多少(公里|英里|磅|公斤|华氏|摄氏|GB|MB)|^\s*计算\s*[\d(])/i;
+const MARKET_PATTERN =
+  /(股价|股票|市值|汇率|金价|黄金|比特币|btc|以太坊|eth|solana|纳斯达克|标普500|恒生指数|上证指数|苹果|英伟达|特斯拉|腾讯|茅台)/i;
+const WEATHER_PATTERN = /(天气|气温|预报|下雨|降雪|穿衣)/i;
+
 const NON_WEB_PLAN_PATTERNS: readonly RegExp[] = [
   COST_PATTERN,
+  CALC_PATTERN,
   /(电脑|桌面|工作台).*(状态|进度|运行|项目|分支)/i,
   /pc\s*bridge/i,
   /(远程|派发|让电脑).*(执行|运行|处理|跑)/i,
@@ -64,6 +71,22 @@ export function needsAutoWebSearch(userMessage: string): boolean {
   if (COST_PATTERN.test(text)) return false;
   if (MEMORY_QA_PATTERNS.some((p) => p.test(text))) return false;
   return AUTO_WEB_SEARCH_PATTERNS.some((p) => p.test(text));
+}
+
+export function suggestDeterministicTool(
+  userMessage: string,
+): 'market_quote' | 'weather_forecast' | 'smart_calc' | 'cost_summary' | 'pc_bridge_status' | 'web_search' | null {
+  const text = userMessage.trim();
+  if (text.length === 0) return null;
+  if (COST_PATTERN.test(text)) return 'cost_summary';
+  if (CALC_PATTERN.test(text)) return 'smart_calc';
+  if (MARKET_PATTERN.test(text)) return 'market_quote';
+  if (WEATHER_PATTERN.test(text)) return 'weather_forecast';
+  if (/(电脑|桌面|工作台).*(状态|进度|运行|项目|分支)|pc\s*bridge/i.test(text)) {
+    return 'pc_bridge_status';
+  }
+  if (needsAutoWebSearch(text)) return 'web_search';
+  return null;
 }
 
 export function classifyIntentByRules(

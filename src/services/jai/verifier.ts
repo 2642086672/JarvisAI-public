@@ -145,3 +145,41 @@ export async function verifyStepOutcome(
     reason: '已获取工具返回结果。',
   };
 }
+
+/**
+ * JAI-02：判断 web_search 结果是否需要接力 web_fetch 深读正文。
+ * 当存在可信 http(s) 来源且摘要较短或缺少足够详情时，返回 Top 1~2 个 URL。
+ */
+export function selectDeepFetchUrls(params: {
+  userMessage: string;
+  searchOutput: string;
+  sources?: readonly { title: string; url: string }[];
+  maxUrls?: number;
+}): string[] {
+  const sources = params.sources ?? [];
+  if (sources.length === 0) {
+    return [];
+  }
+  const inner = stripUntrustedWrapper(params.searchOutput);
+  // 若摘要本身已经非常充实（> 900 字）且不是对比/攻略/详细类问题，无需多余抓取。
+  const wantsDetail = /(对比|评测|攻略|详细|具体|参数|价格|最新|新闻|发布|怎么样|区别)/i.test(
+    params.userMessage,
+  );
+  if (inner.length > 900 && !wantsDetail) {
+    return [];
+  }
+  const limit = Math.min(Math.max(1, params.maxUrls ?? 2), 2);
+  const picked: string[] = [];
+  for (const src of sources) {
+    if (typeof src.url === 'string' && /^https?:\/\//i.test(src.url.trim())) {
+      const normalized = src.url.trim();
+      if (!picked.includes(normalized)) {
+        picked.push(normalized);
+      }
+      if (picked.length >= limit) {
+        break;
+      }
+    }
+  }
+  return picked;
+}

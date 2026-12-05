@@ -72,13 +72,36 @@ export interface ChecklistSpec {
   }[];
 }
 
+export interface LineChartSpec {
+  type: 'line_chart';
+  title: string;
+  points: {
+    label: string;
+    value: number;
+  }[];
+  unit?: string;
+  trend?: 'up' | 'down' | 'neutral';
+}
+
+export interface KeyValueCardSpec {
+  type: 'key_value_card';
+  title: string;
+  rows: {
+    label: string;
+    value: string;
+    badge?: string;
+  }[];
+}
+
 export type VizSpec =
   | MetricGridSpec
   | BarChartSpec
   | BreakdownBarSpec
   | ComparisonTableSpec
   | TimelineStepsSpec
-  | ChecklistSpec;
+  | ChecklistSpec
+  | LineChartSpec
+  | KeyValueCardSpec;
 
 export type VizContentSegment =
   | { kind: 'markdown'; text: string }
@@ -235,6 +258,53 @@ export function validateVizSpec(raw: unknown): VizSpec | null {
         })
         .filter((x): x is ChecklistSpec['items'][number] => x !== null);
       return items.length > 0 ? { type: 'checklist', title, items } : null;
+    }
+
+    case 'line_chart': {
+      if (!Array.isArray(obj.points) || obj.points.length === 0) return null;
+      const points = obj.points
+        .slice(0, 31)
+        .map((pt): LineChartSpec['points'][number] | null => {
+          if (typeof pt !== 'object' || pt === null) return null;
+          const r = pt as Record<string, unknown>;
+          if (!isNonEmptyString(r.label) || !isFiniteNumber(r.value)) {
+            return null;
+          }
+          return { label: r.label.trim(), value: r.value };
+        })
+        .filter((x): x is LineChartSpec['points'][number] => x !== null);
+      if (points.length === 0) return null;
+      const trend =
+        obj.trend === 'up' || obj.trend === 'down' || obj.trend === 'neutral'
+          ? obj.trend
+          : undefined;
+      return {
+        type: 'line_chart',
+        title,
+        points,
+        ...(isNonEmptyString(obj.unit) ? { unit: obj.unit.trim() } : {}),
+        ...(trend !== undefined ? { trend } : {}),
+      };
+    }
+
+    case 'key_value_card': {
+      if (!Array.isArray(obj.rows) || obj.rows.length === 0) return null;
+      const rows = obj.rows
+        .slice(0, 16)
+        .map((row): KeyValueCardSpec['rows'][number] | null => {
+          if (typeof row !== 'object' || row === null) return null;
+          const r = row as Record<string, unknown>;
+          if (!isNonEmptyString(r.label) || (typeof r.value !== 'string' && typeof r.value !== 'number')) {
+            return null;
+          }
+          return {
+            label: r.label.trim(),
+            value: String(r.value).trim(),
+            ...(isNonEmptyString(r.badge) ? { badge: r.badge.trim() } : {}),
+          };
+        })
+        .filter((x): x is KeyValueCardSpec['rows'][number] => x !== null);
+      return rows.length > 0 ? { type: 'key_value_card', title, rows } : null;
     }
 
     default:

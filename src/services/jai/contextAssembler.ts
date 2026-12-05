@@ -64,7 +64,7 @@ export function assembleJaiContext(
     sections.push(
       [
         '[可视化卡片输出指导（Generative UI）]',
-        '当回答涉及多维度对比、数值趋势、占比拆解、多步骤流程/行程或待办清单时，可在正文合适位置附带 1 个 ```jarvis-viz ... ``` JSON 代码块（支持 metric_grid / bar_chart / breakdown_bar / comparison_table / timeline_steps / checklist）。',
+        '当回答涉及多维度对比、数值趋势、占比拆解、多步骤流程/行程、参数摘要或待办清单时，可在正文合适位置附带 1 个 ```jarvis-viz ... ``` JSON 代码块（支持 metric_grid / bar_chart / line_chart / breakdown_bar / comparison_table / timeline_steps / checklist / key_value_card）。',
         '严格约束：图表内所有数字必须来自真实工具返回或明确事实，严禁编造；普通闲聊、简单问候或三两句话能讲清的问题禁止强行出图。',
       ].join('\n'),
     );

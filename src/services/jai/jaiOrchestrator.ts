@@ -16,6 +16,7 @@ import {
 } from './toolRegistry';
 import {
   MAX_RETRIES_PER_STEP,
+  MAX_STEPS,
   type JaiApprovalDecision,
   type JaiApprovalRequest,
   type JaiCompletionFn,
@@ -25,7 +26,7 @@ import {
   type JaiVisualTrendPoint,
   type WebSearchMode,
 } from './types';
-import { verifyStepOutcome } from './verifier';
+import { selectDeepFetchUrls, verifyStepOutcome } from './verifier';
 
 /**
  * JAI-01：Jarvis Agent Intelligence 总编排流水线。
@@ -140,6 +141,166 @@ function buildCostVizSpecs(visual: JaiCostBreakdownVisualData): VizSpec[] {
     });
   }
   return specs;
+}
+
+function buildExtraToolVizSpecs(toolName: string, toolOutput: string): VizSpec[] {
+  const inner = toolOutput
+    .replace(/^<web-tool-result\b[^>]*>\n?/i, '')
+    .replace(/\n?<\/web-tool-result>$/i, '')
+    .trim();
+
+  if (toolName === 'pc_bridge_status') {
+    const lines = inner
+      .replace(/^<pc-bridge-status>\n?/i, '')
+      .replace(/\n?<\/pc-bridge-status>$/i, '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('- '))
+      .slice(0, 8);
+    if (lines.length === 0) return [];
+    return [
+      {
+        type: 'key_value_card',
+        title: '电脑工作台状态',
+        rows: lines.map((line, idx) => {
+          const parts = line.slice(2).split('|').map((p) => p.trim());
+          return {
+            label: parts[1] || parts[0] || `项目 ${idx + 1}`,
+            value: parts.slice(2).join(' · ') || parts[0] || '正常',
+          };
+        }),
+      },
+    ];
+  }
+
+  try {
+    const parsed = JSON.parse(inner) as Record<string, unknown>;
+    if (toolName === 'market_quote' && typeof parsed.price === 'number') {
+      const symbol = String(parsed.symbol ?? parsed.query ?? '行情');
+      const currency = String(parsed.currency ?? 'USD');
+      const changePct = typeof parsed.changePercent === 'number' ? parsed.changePercent : null;
+      const trend = changePct === null ? 'neutral' : changePct >= 0 ? 'up' : 'down';
+      const specs: VizSpec[] = [
+        {
+          type: 'metric_grid',
+          title: `${symbol} 实时行情`,
+          items: [
+            {
+              label: '最新价',
+              value: `${parsed.price} ${currency}`,
+              ...(changePct !== null
+                ? { subtext: `${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%` }
+                : {}),
+              tone: trend === 'up' ? 'good' : trend === 'down' ? 'danger' : 'accent',
+            },
+            ...(typeof parsed.dayHigh === 'number' && typeof parsed.dayLow === 'number'
+              ? [
+                  {
+                    label: '日内高低',
+                    value: `${parsed.dayLow} ~ ${parsed.dayHigh}`,
+                    tone: 'default' as const,
+                  },
+                ]
+              : []),
+          ],
+        },
+      ];
+      if (Array.isArray(parsed.history) && parsed.history.length > 0) {
+        specs.push({
+          type: 'line_chart',
+          title: `${symbol} 收盘走势`,
+          unit: currency,
+          trend,
+          points: (parsed.history as Array<{ date?: string; close?: number }>)
+            .filter((h) => typeof h.date === 'string' && typeof h.close === 'number')
+            .map((h) => ({ label: h.date!.slice(5), value: h.close! })),
+        });
+      }
+      return specs;
+    }
+
+    if (toolName === 'weather_forecast' && typeof parsed.current === 'object' && parsed.current !== null) {
+      const cur = parsed.current as {
+        temperatureC?: number;
+        apparentTemperatureC?: number | null;
+        condition?: string;
+        humidityPct?: number | null;
+      };
+      const city = String(parsed.city ?? '城市');
+      const specs: VizSpec[] = [
+        {
+          type: 'metric_grid',
+          title: `${city}实时天气`,
+          items: [
+            {
+              label: '当前温度',
+              value: `${cur.temperatureC ?? '--'}°C`,
+              ...(cur.condition ? { subtext: cur.condition } : {}),
+              tone: 'accent',
+            },
+            {
+              label: '体感 / 湿度',
+              value: `${cur.apparentTemperatureC ?? '--'}°C`,
+              ...(cur.humidityPct !== null && cur.humidityPct !== undefined
+                ? { subtext: `湿度 ${cur.humidityPct}%` }
+                : {}),
+              tone: 'default',
+            },
+          ],
+        },
+      ];
+      if (Array.isArray(parsed.daily) && parsed.daily.length > 0) {
+        const daily = parsed.daily as Array<{
+          date?: string;
+          condition?: string;
+          maxC?: number;
+          minC?: number;
+        }>;
+        specs.push({
+          type: 'line_chart',
+          title: `${city}未来 ${daily.length} 天最高温`,
+          unit: '°C',
+          trend: 'neutral',
+          points: daily
+            .filter((d) => typeof d.date === 'string' && typeof d.maxC === 'number')
+            .map((d) => ({ label: d.date!.slice(5), value: d.maxC! })),
+        });
+      }
+      return specs;
+    }
+
+    if (toolName === 'smart_calc' && Array.isArray(parsed.metrics)) {
+      const specs: VizSpec[] = [
+        {
+          type: 'metric_grid',
+          title: String(parsed.summary ?? '计算结果'),
+          items: (parsed.metrics as Array<{ label: string; value: string }>).slice(0, 4).map((m, idx) => ({
+            label: m.label,
+            value: m.value,
+            tone: idx === 0 ? ('accent' as const) : ('default' as const),
+          })),
+        },
+      ];
+      if (
+        typeof parsed.table === 'object' &&
+        parsed.table !== null &&
+        Array.isArray((parsed.table as { headers?: unknown }).headers) &&
+        Array.isArray((parsed.table as { rows?: unknown }).rows)
+      ) {
+        const tbl = parsed.table as { headers: string[]; rows: string[][] };
+        specs.push({
+          type: 'comparison_table',
+          title: '方案明细对比',
+          headers: tbl.headers,
+          rows: tbl.rows,
+        });
+      }
+      return specs;
+    }
+  } catch {
+    return [];
+  }
+  return [];
 }
 
 function parseCostCnyNumber(label: string): number {
@@ -432,7 +593,8 @@ export class JaiOrchestrator {
     // 3. 逐步执行（含 L2/L3 审批闸门与有界自纠）
     const stepFindings: string[] = [];
 
-    for (const step of trace.steps) {
+    for (let stepIndex = 0; stepIndex < trace.steps.length && stepIndex < MAX_STEPS; stepIndex += 1) {
+      const step = trace.steps[stepIndex]!;
       if (input.signal.aborted) {
         step.status = 'aborted';
         step.error = '用户已停止执行。';
@@ -558,7 +720,43 @@ export class JaiOrchestrator {
               trace.visualData = visual;
               trace.vizSpecs = buildCostVizSpecs(visual);
             }
+          } else {
+            const extraSpecs = buildExtraToolVizSpecs(step.toolName, toolOutput);
+            if (extraSpecs.length > 0) {
+              trace.vizSpecs = [...(trace.vizSpecs ?? []), ...extraSpecs];
+            }
           }
+
+          // JAI-02：web_search 完成后若摘要较简短且存在来源 URL，在步数预算内自动接力 web_fetch 深读 Top 1~2 网页
+          if (
+            step.toolName === 'web_search' &&
+            webSearchMode !== 'off' &&
+            input.toolRegistry.has('web_fetch') &&
+            !trace.steps.some((s) => s.toolName === 'web_fetch') &&
+            trace.steps.length < MAX_STEPS
+          ) {
+            const urls = selectDeepFetchUrls({
+              userMessage: input.userMessage,
+              searchOutput: toolOutput,
+              sources: toolSources,
+              maxUrls: Math.min(2, MAX_STEPS - trace.steps.length),
+            });
+            for (const url of urls) {
+              if (trace.steps.length >= MAX_STEPS) break;
+              const fetchArgs = { url };
+              trace.steps.push({
+                id: `step_${trace.steps.length + 1}`,
+                title: '自动深读网页详情',
+                toolName: 'web_fetch',
+                args: fetchArgs,
+                riskLevel: input.toolRegistry.getRiskLevel('web_fetch', fetchArgs),
+                status: 'pending',
+                retries: 0,
+                autoWebSearch: true,
+              });
+            }
+          }
+
           stepPassed = true;
           break;
         }

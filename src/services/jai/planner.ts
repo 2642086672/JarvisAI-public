@@ -50,6 +50,11 @@ const COST_USAGE_FALLBACK_PATTERN =
   /(token|用量|消耗|账单|花了多少|用了多少|成本|费用|预算|cost\s*summary|spending|budget\s*status)/i;
 const PC_BRIDGE_FALLBACK_PATTERN =
   /(电脑|桌面|工作台).*(状态|进度|运行|项目|分支)|pc\s*bridge/i;
+const MARKET_FALLBACK_PATTERN =
+  /(股价|股票|市值|汇率|金价|黄金|比特币|btc|以太坊|eth|solana|纳斯达克|标普500|恒生指数|上证指数|苹果|英伟达|特斯拉|腾讯|茅台)/i;
+const WEATHER_FALLBACK_PATTERN = /(天气|气温|预报|下雨|降雪)/i;
+const CALC_FALLBACK_PATTERN =
+  /(房贷|等额本息|月供|复利|定投|年化收益|换算|^\s*计算\s*[\d(])/i;
 
 function stripThinkingAndFences(raw: string): string {
   // 1. 剥离 <think>...</think> 思考块（含多个或大小写变体）
@@ -131,6 +136,82 @@ function buildDeterministicFallbackPlan(
         retries: 0,
       },
     ];
+  }
+
+  if (MARKET_FALLBACK_PATTERN.test(userMessage) && toolRegistry.has('market_quote')) {
+    const range = /(月|30天|1mo|近期走势)/i.test(userMessage) ? '1mo' : '5d';
+    const args = { query: userMessage.trim(), range };
+    return [
+      {
+        id: 'step_1',
+        title: '查询实时行情',
+        toolName: 'market_quote',
+        args,
+        riskLevel: toolRegistry.getRiskLevel('market_quote', args),
+        status: 'pending',
+        retries: 0,
+      },
+    ];
+  }
+
+  if (WEATHER_FALLBACK_PATTERN.test(userMessage) && toolRegistry.has('weather_forecast')) {
+    const cityMatch = /([\u4e00-\u9fa5]{2,6}|[A-Za-z]{2,20})(?:的)?(?:今天|今日|明天|未来|最近)?(?:天气|气温|预报)/.exec(
+      userMessage,
+    );
+    const rawCity = cityMatch?.[1]?.replace(/^(今天|今日|明天|现在|查询)/, '').trim();
+    const city = rawCity && rawCity.length > 0 ? rawCity : '北京';
+    const args = { city };
+    return [
+      {
+        id: 'step_1',
+        title: `查询${city}天气预报`,
+        toolName: 'weather_forecast',
+        args,
+        riskLevel: toolRegistry.getRiskLevel('weather_forecast', args),
+        status: 'pending',
+        retries: 0,
+      },
+    ];
+  }
+
+  if (CALC_FALLBACK_PATTERN.test(userMessage) && toolRegistry.has('smart_calc')) {
+    const exprMatch = /([\d\s+\-*/%^().]{3,})/.exec(userMessage);
+    if (/房贷|等额本息|月供/.test(userMessage)) {
+      const wanMatch = /(\d+(?:\.\d+)?)\s*万/.exec(userMessage);
+      const rateMatch = /(\d+(?:\.\d+)?)\s*%/.exec(userMessage);
+      const yearMatch = /(\d+)\s*年/.exec(userMessage);
+      const args = {
+        mode: 'mortgage',
+        principalWan: wanMatch ? Number(wanMatch[1]) : 100,
+        annualRatePct: rateMatch ? Number(rateMatch[1]) : 3.5,
+        years: yearMatch ? Number(yearMatch[1]) : 30,
+      };
+      return [
+        {
+          id: 'step_1',
+          title: '房贷月供与期限对比计算',
+          toolName: 'smart_calc',
+          args,
+          riskLevel: toolRegistry.getRiskLevel('smart_calc', args),
+          status: 'pending',
+          retries: 0,
+        },
+      ];
+    }
+    if (exprMatch !== null && /[\d]/.test(exprMatch[1] ?? '')) {
+      const args = { mode: 'expression', expression: exprMatch[1]!.trim() };
+      return [
+        {
+          id: 'step_1',
+          title: '本地精确计算',
+          toolName: 'smart_calc',
+          args,
+          riskLevel: toolRegistry.getRiskLevel('smart_calc', args),
+          status: 'pending',
+          retries: 0,
+        },
+      ];
+    }
   }
 
   return null;

@@ -120,4 +120,37 @@ describe('JaiVizRenderer', () => {
     await fireEvent.press(checkRow);
     expect(getByTestId('jai-viz-check-c1').props.accessibilityState.checked).toBe(true);
   });
+
+  it('renders line_chart with interactive node selection and key_value_card', async () => {
+    const { getByTestId, getByText, rerender } = await render(
+      <JaiVizRenderer
+        spec={{
+          type: 'line_chart',
+          title: 'AAPL 5日收盘',
+          unit: 'USD',
+          trend: 'up',
+          points: [
+            { label: '12-04', value: 225.0 },
+            { label: '12-05', value: 230.5 },
+          ],
+        }}
+      />,
+    );
+    expect(getByTestId('jai-viz-line-chart')).toBeTruthy();
+    await fireEvent.press(getByTestId('jai-viz-line-node-0'));
+    expect(getByText(/12-04：225 USD/)).toBeTruthy();
+
+    await rerender(
+      <JaiVizRenderer
+        spec={{
+          type: 'key_value_card',
+          title: '参数摘要',
+          rows: [{ label: '处理器', value: 'M4 Pro', badge: '旗舰' }],
+        }}
+      />,
+    );
+    expect(getByTestId('jai-viz-key-value')).toBeTruthy();
+    expect(getByText('M4 Pro')).toBeTruthy();
+    expect(getByText('旗舰')).toBeTruthy();
+  });
 });

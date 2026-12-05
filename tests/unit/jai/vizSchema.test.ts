@@ -55,6 +55,27 @@ describe('vizSchema', () => {
       }),
     ).not.toBeNull();
 
+    expect(
+      validateVizSpec({
+        type: 'line_chart',
+        title: '股价曲线',
+        unit: 'USD',
+        trend: 'up',
+        points: [
+          { label: '12-04', value: 225.0 },
+          { label: '12-05', value: 230.5 },
+        ],
+      }),
+    ).not.toBeNull();
+
+    expect(
+      validateVizSpec({
+        type: 'key_value_card',
+        title: '设备状态',
+        rows: [{ label: '分支', value: 'main', badge: '干净' }],
+      }),
+    ).not.toBeNull();
+
     // Invalid cases
     expect(validateVizSpec(null)).toBeNull();
     expect(validateVizSpec({ type: 'unknown', title: 'x' })).toBeNull();
