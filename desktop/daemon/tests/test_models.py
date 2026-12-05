@@ -270,9 +270,10 @@ def test_generic_cli_start_keeps_selected_binary(monkeypatch, tmp_path, agent_cl
         assert captured["argv"][1] == "30"
         # Own process group on both platforms, never a shell.
         if process_mod.IS_WINDOWS:
-            assert captured["kwargs"]["creationflags"] == getattr(
-                subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200
-            )
+            flags = captured["kwargs"]["creationflags"]
+            assert flags & getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
+            # The daemon owns no console, so children must not open one either.
+            assert flags & getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
             assert "start_new_session" not in captured["kwargs"]
         else:
             assert captured["kwargs"]["start_new_session"] is True

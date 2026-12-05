@@ -24,11 +24,30 @@ IS_WINDOWS = os.name == "nt"
 #: ``taskkill`` can hang behind a modal dialog on a wedged child; never wait long.
 TASKKILL_TIMEOUT = 10.0
 
+#: Win32 process-creation flags, spelled out so they exist even on a Python build whose
+#: ``subprocess`` module predates them (and so they can be asserted on any platform).
+CREATE_NEW_PROCESS_GROUP = 0x00000200
+CREATE_NO_WINDOW = 0x08000000
+
+
+def hidden_window_kwargs() -> Dict[str, Any]:
+    """Spawn flags that keep a helper (``git``, ``taskkill``, ``ipconfig``) windowless.
+
+    The desktop shell starts the daemon with ``CREATE_NO_WINDOW``, so the daemon owns no
+    console. Every console child it then launches would get a *new* console window —
+    a black box flashing on every git status poll — unless it is told not to.
+    """
+    if IS_WINDOWS:
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", CREATE_NO_WINDOW)}
+    return {}
+
 
 def popen_kwargs() -> Dict[str, Any]:
     """Platform-correct "own process group" spawn flags for :class:`subprocess.Popen`."""
     if IS_WINDOWS:
-        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", CREATE_NEW_PROCESS_GROUP)
+        flags |= getattr(subprocess, "CREATE_NO_WINDOW", CREATE_NO_WINDOW)
+        return {"creationflags": flags}
     return {"start_new_session": True}
 
 
@@ -42,6 +61,7 @@ def _taskkill(pid: int) -> bool:
             timeout=TASKKILL_TIMEOUT,
             check=False,
             stdin=subprocess.DEVNULL,
+            **hidden_window_kwargs(),
         )
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
@@ -125,6 +145,7 @@ def pid_alive(pid: int) -> bool:
                 timeout=10.0,
                 check=False,
                 stdin=subprocess.DEVNULL,
+                **hidden_window_kwargs(),
             )
         except (OSError, subprocess.SubprocessError, ValueError):
             return False
@@ -145,4 +166,12 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-__all__ = ["IS_WINDOWS", "popen_kwargs", "terminate_tree", "pid_alive"]
+__all__ = [
+    "CREATE_NEW_PROCESS_GROUP",
+    "CREATE_NO_WINDOW",
+    "IS_WINDOWS",
+    "hidden_window_kwargs",
+    "pid_alive",
+    "popen_kwargs",
+    "terminate_tree",
+]

@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Deque, Dict, Iterator, List, Optional
 
 from ..adapters.base import AdapterError, RunOptions, strip_ansi
-from ..adapters.process import IS_WINDOWS, terminate_tree
+from ..adapters.process import IS_WINDOWS, hidden_window_kwargs, terminate_tree
 from ..adapters.registry import AdapterRegistry, DEFAULT_AGENT
 from ..errors import ApiError, BadRequest, Conflict, NotFound
 from ..services.runtime import real_workspace_dir
@@ -681,6 +681,7 @@ def _git_summary(path: str) -> Optional[Dict[str, Any]]:
     try:
         branch = subprocess.run(
             ["git", "-C", path, "rev-parse", "--abbrev-ref", "HEAD"],
+            **hidden_window_kwargs(),
             capture_output=True,
             timeout=5,
             check=False,
@@ -701,6 +702,7 @@ def _git_changed_files(path: str) -> List[str]:
     try:
         status = subprocess.run(
             ["git", "-C", path, "status", "--porcelain"],
+            **hidden_window_kwargs(),
             capture_output=True,
             timeout=10,
             check=False,
