@@ -140,7 +140,7 @@ cd desktop/src-tauri && cargo test
 
 ```text
 app/                  Expo Router mobile screens (Chat / Memory / Cost Control / Settings / Knowledge Graph)
-src/                  Mobile services (dual-mode JME, LAN discovery & pairing, model sync, remote agent client), stores & components
+src/                  Mobile services (dual-mode JME, JAI intelligence hub, zero-key tools, LAN discovery & pairing, model sync, remote agent client), 8 native Generative UI components, stores & components
 desktop/daemon/       Desktop Python daemon (embedded JME, agent bridge engine, CC Switch dashboard, model registry & device pairing)
 desktop/web/          Desktop React + TypeScript web console
 desktop/src-tauri/    Tauri 2 cross-platform native shell & system tray (macOS / Windows)
@@ -181,8 +181,8 @@ Build JarvisAI into a user-centric, **local-first personal AI operating system**
 | 6 | `DESKTOP-NATIVE-01` | Lightweight Win/Mac native clients (Tauri 2 + built-in JME + CC Switch + native agent sessions) | P0 | ✅ Mac & Win packaging + unit tests passing (`v2.1.1`) |
 | 7 | `MOBILE-CONNECT-01` | Expo Go single-toggle discovery & pairing + home-screen "Remote Projects" resume + two-way model sync | P0 | ✅ Shipped in `v2.1.0`; ongoing real-device polish |
 | 8 | `LINUX-HUB-01` | Linux remote memory server & multi-device relay (for cellular 5G / Tailscale cross-network roaming) | P1 | ⏳ Next phase planned |
-| 9 | `JAI-01` | Intelligence hub: understanding, reasoning, planning, tool orchestration & verification | P1 | ⏳ Planned |
-| 10 | `JAR-01` | Safe execution runtime: L0–L3 permission tiers, idempotency, auditing & high-risk confirmation | P1 | ⏳ Planned (extends desktop bridge engine) |
+| 9 | `JAI-01` | Intelligence hub: fast/slow routing, 3-state autonomous web search, `web_search -> web_fetch` 2-step deep read, 8 declarative viz cards, zero-key tools (market/weather/calc) & `L0–L3` approval/verification | P1 | ✅ Landed on main |
+| 10 | `JAR-01` | Safe execution runtime: L0–L3 permission tiers, idempotency, auditing & high-risk confirmation | P1 | ⏳ Planned (`L0–L3` tiers & confirmation already landed via `JAI-01`; extends desktop bridge engine) |
 | 11 | `JCP-01` | Cognitive profile: derived from JME/JKG, strictly separating facts from system inferences | P2 | ⏳ Planned |
 | 12 | `JPA-01` | Proactive intelligence: 5 progressive permission tiers (observe → suggest → act after approval) | P2 | ⏳ Planned |
 | 13 | `JMM-01` | Multimodal memory: images, audio, video & documents (raw assets separated from structured memory) | P2 | ⏳ Planned |
@@ -192,9 +192,9 @@ Build JarvisAI into a user-centric, **local-first personal AI operating system**
 
 ### Phase Focus
 
-- **Completed Baseline (1–7, through `v2.1.1`)**: Unified mobile Expo App + Mac/Win Tauri 2 native desktop monorepo with two-way JME sync, single-toggle LAN discovery & pairing, unified desktop model management, CC Switch read-only cost dashboard, home-screen "Remote Projects" native agent resume, and zero remaining legacy security debt.
+- **Completed Baseline (1–7 & 9, through `v2.1.1` + `JAI-01`)**: Unified mobile Expo App + Mac/Win Tauri 2 native desktop monorepo with two-way JME sync, single-toggle LAN discovery & pairing, unified desktop model management, CC Switch read-only cost dashboard, and home-screen "Remote Projects" native agent resume. `main` also includes `JAI-01` (intelligence hub, immersive drawer navigation, 8 native Generative UI components, 3-state autonomous web search, and zero-key live tools), with zero remaining legacy security debt.
 - **Next Phase (8: `LINUX-HUB-01`)**: Optional standalone Linux Docker deployment and reverse persistent relay so multi-device workflows (office Windows + home Mac) and cellular 5G roaming remain seamless even when a desktop sleeps.
-- **Long-Term Intelligence & Action Phases (9–14)**: Evolve JAI decision-making, JAR safe execution runtime (L0–L3 tiers), JCP derived cognitive profile, JPA authorized proactive assistance, JMM multimodal memory, and JVA real-time voice interaction.
+- **Long-Term Intelligence & Action Phases (10–14)**: Build on `JAI-01`'s `L0–L3` approval gating to evolve JAR's full idempotent/audited execution runtime, JCP derived cognitive profile, JPA authorized proactive assistance, JMM multimodal memory, and JVA real-time voice interaction.
 
 ### Cross-Cutting Architectural Constraints
 
@@ -212,4 +212,4 @@ Five-tier testing (unit, integration, API contract, security, end-to-end) paired
 
 ### Exit Criteria Between Phases
 
-Each phase must complete design, implementation, full test suites (0 failures), independent read-only auditing (including out-of-project probes), and public-repo privacy gates—never treating "code written" as done. With `v2.1.1` achieving full-stack green test gates and Mac/Win packaging scripts, the focus before `LINUX-HUB-01` is daily real-device stability and multi-device switching polish.
+Each phase must complete design, implementation, full test suites (0 failures), independent read-only auditing (including out-of-project probes), and public-repo privacy gates—never treating "code written" as done. With `v2.1.1` and `JAI-01` landed on `main` (`151 suites / 1481 tests` passing on mobile), the focus before `LINUX-HUB-01` is daily real-device stability and multi-device switching polish.
