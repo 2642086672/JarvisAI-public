@@ -36,9 +36,19 @@ const BLOCKED_HOST_SUFFIXES = [
   '.home',
   '.home.arpa',
   '.localdomain',
+  // 泛解析 / 本机回环测试域名（常被用于绕过字面量 IP 校验）
+  '.nip.io',
+  '.sslip.io',
+  '.xip.io',
+  '.localtest.me',
+  '.lvh.me',
+  '.vcap.me',
+  '.traefik.me',
 ];
 
 const IPV4_LITERAL = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const EMBEDDED_IPV4_PATTERN =
+  /(?:^|[.-])(\d{1,3})(?:\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})|-(\d{1,3})-(\d{1,3})-(\d{1,3}))(?=$|[.-])/g;
 
 /** 读取 URL 主机名（去掉 IPv6 方括号与末尾点，统一小写）。 */
 export function normalizedHostname(url: URL): string {
@@ -113,6 +123,31 @@ export function isBlockedIpv6(host: string): boolean {
   return false;
 }
 
+function hasEmbeddedBlockedIpv4(host: string): boolean {
+  EMBEDDED_IPV4_PATTERN.lastIndex = 0;
+  let match = EMBEDDED_IPV4_PATTERN.exec(host);
+  while (match !== null) {
+    const a = match[1];
+    const b = match[2] ?? match[5];
+    const c = match[3] ?? match[6];
+    const d = match[4] ?? match[7];
+    if (a !== undefined && b !== undefined && c !== undefined && d !== undefined) {
+      const octets = [Number(a), Number(b), Number(c), Number(d)];
+      if (
+        octets.every((octet) => Number.isInteger(octet) && octet >= 0 && octet <= 255) &&
+        isBlockedIpv4(`${a}.${b}.${c}.${d}`)
+      ) {
+        return true;
+      }
+    }
+    if (match.index === EMBEDDED_IPV4_PATTERN.lastIndex) {
+      EMBEDDED_IPV4_PATTERN.lastIndex += 1;
+    }
+    match = EMBEDDED_IPV4_PATTERN.exec(host);
+  }
+  return false;
+}
+
 export function isBlockedHostname(rawHost: string): boolean {
   const host = rawHost.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
   if (host.length === 0) {
@@ -129,6 +164,9 @@ export function isBlockedHostname(rawHost: string): boolean {
   }
   if (IPV4_LITERAL.test(host)) {
     return isBlockedIpv4(host);
+  }
+  if (hasEmbeddedBlockedIpv4(host)) {
+    return true;
   }
   // 单标签主机名可能是 mDNS / NetBIOS / 内网短名，直接拒绝。
   if (!host.includes('.')) {
