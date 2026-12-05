@@ -11,6 +11,8 @@ export const JAI_SETTINGS_KEY = 'ai.jai';
 
 export type IntentCategory = 'direct_chat' | 'memory_qa' | 'plan_and_act';
 
+export type WebSearchMode = 'auto' | 'on' | 'off';
+
 export type RiskLevel = 'L0' | 'L1' | 'L2' | 'L3';
 
 export interface JaiSettings {
@@ -62,6 +64,8 @@ export interface JaiPlanStep {
   summary?: string;
   error?: string | null;
   outputPreview?: string;
+  sources?: readonly { title: string; url: string }[];
+  autoWebSearch?: boolean;
 }
 
 export interface JaiApprovalRequest {

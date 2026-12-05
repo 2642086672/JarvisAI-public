@@ -1,6 +1,5 @@
 import { Tabs } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { StyleSheet } from 'react-native';
 import { useColorTheme } from '@/hooks/useColorTheme';
 
 export default function TabsLayout() {
@@ -18,9 +17,7 @@ export default function TabsLayout() {
           fontWeight: '500',
         },
         tabBarStyle: {
-          backgroundColor: theme.colors.bgElevated,
-          borderTopColor: theme.colors.separator,
-          borderTopWidth: StyleSheet.hairlineWidth,
+          display: 'none',
         },
       }}
     >

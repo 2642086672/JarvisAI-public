@@ -320,7 +320,12 @@ export default function MemoryScreen() {
   );
 
   return (
-    <Screen scroll={false} subtitle="长期记忆与智能整理。" title="记忆">
+    <Screen
+      onBack={() => router.navigate('/(tabs)')}
+      scroll={false}
+      subtitle="长期记忆与智能整理。"
+      title="记忆"
+    >
       <SegmentedControl onChange={setTab} options={TABS} value={tab} />
 
       <Banner

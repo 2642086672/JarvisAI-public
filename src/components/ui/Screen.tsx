@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import {
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,6 +15,7 @@ import { useColorTheme } from '@/hooks/useColorTheme';
 type ScreenProps = {
   title?: string;
   subtitle?: string;
+  onBack?: () => void;
   children: ReactNode;
   scroll?: boolean;
   contentContainerStyle?: StyleProp<ViewStyle>;
@@ -22,6 +24,7 @@ type ScreenProps = {
 export function Screen({
   title,
   subtitle,
+  onBack,
   children,
   scroll = true,
   contentContainerStyle,
@@ -30,6 +33,20 @@ export function Screen({
 
   const content = (
     <View style={[styles.content, contentContainerStyle]}>
+      {onBack !== undefined ? (
+        <Pressable
+          accessibilityLabel="返回聊天"
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onBack}
+          style={styles.backButton}
+          testID="screen-back-button"
+        >
+          <Text style={[styles.backText, { color: theme.colors.accent }]}>
+            ‹ 返回
+          </Text>
+        </Pressable>
+      ) : null}
       {title !== undefined ? (
         <Text
           accessibilityRole="header"
@@ -87,6 +104,14 @@ const styles = StyleSheet.create({
   title: {
     ...typography.largeTitle,
     fontWeight: '700',
+  },
+  backButton: {
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+  },
+  backText: {
+    ...typography.body,
+    fontWeight: '600',
   },
   subtitle: {
     ...typography.body,

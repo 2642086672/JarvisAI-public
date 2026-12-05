@@ -16,6 +16,7 @@ type ChatHeaderProps = {
   onNewConversation: () => void;
   onOpenConversations: () => void;
   onOpenConversationPicker?: () => void;
+  onOpenDrawer?: () => void;
   onBack?: () => void;
   isGenerating?: boolean;
 };
@@ -65,6 +66,7 @@ export function ChatHeader({
   onNewConversation,
   onOpenConversations,
   onOpenConversationPicker,
+  onOpenDrawer,
   onBack,
   isGenerating = false,
 }: ChatHeaderProps) {
@@ -88,6 +90,20 @@ export function ChatHeader({
           symbol="chevron.left"
           tintColor={theme.colors.accent}
         />
+      ) : onOpenDrawer !== undefined ? (
+        <Pressable
+          accessibilityLabel="打开菜单抽屉"
+          accessibilityRole="button"
+          hitSlop={4}
+          onPress={onOpenDrawer}
+          style={[
+            styles.drawerMenuButton,
+            { backgroundColor: theme.colors.controlBg },
+          ]}
+          testID="chat-header-menu"
+        >
+          <Text style={[styles.drawerMenuText, { color: theme.colors.text }]}>=</Text>
+        </Pressable>
       ) : null}
 
       <Pressable
@@ -153,13 +169,15 @@ export function ChatHeader({
         symbol="square.and.pencil"
         tintColor={theme.colors.accent}
       />
-      <HeaderButton
-        accessibilityLabel="打开会话列表"
-        fallback="☰"
-        onPress={onOpenConversations}
-        symbol="list.bullet"
-        tintColor={theme.colors.accent}
-      />
+      {onOpenDrawer === undefined ? (
+        <HeaderButton
+          accessibilityLabel="打开会话列表"
+          fallback="☰"
+          onPress={onOpenConversations}
+          symbol="list.bullet"
+          tintColor={theme.colors.accent}
+        />
+      ) : null}
     </View>
   );
 }
@@ -212,6 +230,18 @@ const styles = StyleSheet.create({
   },
   iconButtonPressed: {
     opacity: 0.55,
+  },
+  drawerMenuButton: {
+    alignItems: 'center',
+    borderRadius: 17,
+    height: 34,
+    justifyContent: 'center',
+    width: 34,
+  },
+  drawerMenuText: {
+    fontSize: 18,
+    fontWeight: '600',
+    lineHeight: 20,
   },
   fallbackIcon: {
     ...typography.title2,

@@ -4,6 +4,7 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -15,6 +16,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppDrawer, type DrawerNavTarget } from '@/components/AppDrawer';
 import { CaptureNoticeBar } from '@/components/chat/CaptureNoticeBar';
 import { ChatComposer, type ChatComposerHandle } from '@/components/chat/ChatComposer';
 import { ChatHeader } from '@/components/chat/ChatHeader';
@@ -31,6 +33,7 @@ import { Banner, LoadingState } from '@/components/ui';
 import { spacing, typography } from '@/constants/theme';
 import { formatCnyAmount } from '@/services/cost/costCenterMath';
 import { useColorTheme } from '@/hooks/useColorTheme';
+import { useAuthStore } from '@/stores/authStore';
 import { useChatStore } from '@/stores/chatStore';
 import { useCostStore } from '@/stores/costStore';
 import { useDesktopLinkStore } from '@/stores/desktopLinkStore';
@@ -70,10 +73,17 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
   const selection = useChatStore((state) => state.selection);
   const reasoningEffort = useChatStore((state) => state.reasoningEffort);
   const setReasoningEffort = useChatStore((state) => state.setReasoningEffort);
-  const webSearchEnabled = useChatStore((state) => state.webSearchEnabled);
-  const setWebSearchEnabled = useChatStore(
-    (state) => state.setWebSearchEnabled,
+  const webSearchMode = useChatStore((state) => state.webSearchMode);
+  const cycleWebSearchMode = useChatStore(
+    (state) => state.cycleWebSearchMode,
   );
+  const pinnedConversationIds = useChatStore(
+    (state) => state.pinnedConversationIds,
+  );
+  const togglePinConversation = useChatStore(
+    (state) => state.togglePinConversation,
+  );
+  const authUser = useAuthStore((state) => state.user);
   const toolTraces = useChatStore((state) => state.toolTraces);
   const jaiTraces = useChatStore((state) => state.jaiTraces);
   const resolveJaiApproval = useChatStore((state) => state.resolveJaiApproval);
@@ -132,6 +142,49 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
   const [conversationQuery, setConversationQuery] = useState('');
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [remotePickerOpen, setRemotePickerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const userInitial =
+    authUser?.name && authUser.name.trim().length > 0
+      ? authUser.name.trim().slice(0, 1).toUpperCase()
+      : 'J';
+
+  const edgeSwipeResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          !standalone &&
+          !drawerOpen &&
+          gesture.dx > 14 &&
+          Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onPanResponderRelease: (_, gesture) => {
+          if (gesture.dx > 40 || gesture.vx > 0.35) {
+            setDrawerOpen(true);
+          }
+        },
+      }),
+    [drawerOpen, standalone],
+  );
+
+  const handleDrawerNavigate = useCallback((target: DrawerNavTarget) => {
+    switch (target) {
+      case 'remote':
+        setRemotePickerOpen(true);
+        return;
+      case 'memory':
+        router.navigate('/(tabs)/memory');
+        return;
+      case 'jkg':
+        router.push('/jkg');
+        return;
+      case 'budget':
+        router.navigate('/(tabs)/budget');
+        return;
+      case 'settings':
+        router.navigate('/(tabs)/settings');
+        return;
+    }
+  }, []);
 
   const currentConversation = conversations.find(
     (conversation) => conversation.id === currentConversationId,
@@ -375,15 +428,21 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
           setDraft('');
         }}
         onOpenConversationPicker={() => {
-          if (isHydrated) {
-            setConversationPickerOpen(true);
+          if (!isHydrated) {
+            return;
           }
+          if (remoteMode || desktopPaired) {
+            setRemotePickerOpen(true);
+            return;
+          }
+          setConversationPickerOpen(true);
         }}
         onOpenConversations={() => {
           if (isHydrated) {
             router.push('/conversations');
           }
         }}
+        onOpenDrawer={standalone ? undefined : () => setDrawerOpen(true)}
         title={currentConversation?.title ?? '新对话'}
       />
 
@@ -557,18 +616,16 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
           <ModelReasoningBar
             modelName={selection?.modelName ?? null}
             onChangeReasoningEffort={setReasoningEffort}
+            onCycleWebSearchMode={cycleWebSearchMode}
             onOpenModelPicker={openModelPicker}
-            onToggleWebSearch={() =>
-              setWebSearchEnabled(!webSearchEnabled)
-            }
             reasoningEffort={reasoningEffort}
-            webSearchEnabled={webSearchEnabled}
+            webSearchMode={webSearchMode}
           />
         ) : null}
 
         {isHydrated ? (
           <ChatComposer
-            bottomInset={standalone ? insets.bottom : 0}
+            bottomInset={insets.bottom}
             isGenerating={remoteMode ? remoteBusy : isGenerating || isSending}
             onChangeText={setDraft}
             onSend={() => {
@@ -742,6 +799,29 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
           </Pressable>
         </View>
       </Modal>
+      {!standalone ? (
+        <View
+          {...edgeSwipeResponder.panHandlers}
+          pointerEvents="box-only"
+          style={styles.edgeSwipeZone}
+        />
+      ) : null}
+
+      <AppDrawer
+        conversations={conversations}
+        currentConversationId={currentConversationId}
+        onClose={() => setDrawerOpen(false)}
+        onNavigate={handleDrawerNavigate}
+        onNewConversation={() => {
+          createConversation();
+          setDraft('');
+        }}
+        onSelectConversation={selectConversation}
+        onTogglePin={togglePinConversation}
+        pinnedIds={pinnedConversationIds}
+        userInitial={userInitial}
+        visible={drawerOpen}
+      />
     </SafeAreaView>
   );
 }
@@ -749,6 +829,14 @@ export function ChatScreen({ standalone = false }: ChatScreenProps) {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
+  },
+  edgeSwipeZone: {
+    bottom: 80,
+    left: 0,
+    position: 'absolute',
+    top: 56,
+    width: 22,
+    zIndex: 20,
   },
   flex: {
     flex: 1,

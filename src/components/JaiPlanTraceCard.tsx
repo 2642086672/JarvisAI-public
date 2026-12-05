@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -137,6 +138,7 @@ export function JaiPlanTraceCard({
                     numberOfLines={1}
                     style={[styles.stepTitle, { color: theme.colors.text }]}
                   >
+                    {step.autoWebSearch ? '🌐 已自主联网检索 · ' : ''}
                     {step.title}
                   </Text>
                   <Text
@@ -169,6 +171,23 @@ export function JaiPlanTraceCard({
                   >
                     {step.summary}
                   </Text>
+                ) : null}
+                {step.sources !== undefined && step.sources.length > 0 ? (
+                  <View style={styles.sourcesWrap} testID="jai-step-sources">
+                    {step.sources.slice(0, 4).map((src, idx) => (
+                      <Pressable
+                        key={`${step.id}-src-${idx}`}
+                        onPress={() => void Linking.openURL(src.url).catch(() => undefined)}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.sourceLink, { color: theme.colors.accent }]}
+                        >
+                          ↗ {src.title || src.url}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
                 ) : null}
               </View>
             );
@@ -309,6 +328,14 @@ const styles = StyleSheet.create({
   },
   stepDetail: {
     ...typography.caption,
+  },
+  sourcesWrap: {
+    gap: 2,
+    marginTop: 2,
+  },
+  sourceLink: {
+    ...typography.caption,
+    textDecorationLine: 'underline',
   },
   approvalCard: {
     borderRadius: radii.medium,

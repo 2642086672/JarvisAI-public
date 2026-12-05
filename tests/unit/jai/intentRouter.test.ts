@@ -43,6 +43,7 @@ describe('JAI intentRouter', () => {
     expect(classifyIntentByRules('请联网搜一下 React Native 0.76 发布内容')).toEqual({
       intent: 'plan_and_act',
       confident: true,
+      autoWebSearch: true,
     });
   });
 

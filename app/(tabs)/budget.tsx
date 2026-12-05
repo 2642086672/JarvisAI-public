@@ -262,7 +262,11 @@ export default function CostScreen() {
   };
 
   return (
-    <Screen subtitle="真实调用流水与预算。" title="成本">
+    <Screen
+      onBack={() => router.navigate('/(tabs)')}
+      subtitle="真实调用流水与预算。"
+      title="成本"
+    >
 
       <View style={styles.toolbar}>
         <Text style={[styles.count, { color: theme.colors.textSecondary }]}>

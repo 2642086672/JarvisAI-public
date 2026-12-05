@@ -23,6 +23,7 @@ import {
   type JaiExecutionTrace,
   type JaiPlanStep,
   type JaiVisualTrendPoint,
+  type WebSearchMode,
 } from './types';
 import { verifyStepOutcome } from './verifier';
 
@@ -48,6 +49,7 @@ export interface JaiOrchestratorInput {
   primaryModelLabel: string;
   fastModelLabel: string | null;
   toolRegistry: JaiToolRegistry;
+  webSearchMode?: WebSearchMode;
   complete: JaiCompletionFn;
   signal: AbortSignal;
   onDelta?: (chunk: string) => void;
@@ -293,8 +295,10 @@ export class JaiOrchestrator {
     };
 
     // 1. 意图分流
+    const webSearchMode: WebSearchMode = input.webSearchMode ?? 'auto';
     const intentRes = await routeIntent({
       userMessage: input.userMessage,
+      webSearchMode,
       complete: trackedComplete,
       signal: input.signal,
     });
@@ -338,26 +342,88 @@ export class JaiOrchestrator {
         },
       ];
     } else {
+      const availableTools =
+        webSearchMode === 'off'
+          ? input.toolRegistry
+              .list()
+              .filter((t) => t.name !== 'web_search' && t.name !== 'web_fetch')
+          : input.toolRegistry.list();
       const plan = await generatePlan({
         userMessage: input.userMessage,
-        tools: input.toolRegistry.list(),
+        tools: availableTools,
         toolRegistry: input.toolRegistry,
         complete: trackedComplete,
         signal: input.signal,
         projectId: input.projectId,
       });
       if (!plan.ok) {
-        trace.degradedToDirectChat = true;
-        trace.summary = '直接回答';
-        trace.totalDurationMs = Date.now() - startedAt;
-        return {
-          handled: false,
-          intent: 'direct_chat',
-          trace: cloneTrace(trace),
-        };
+        if (intentRes.autoWebSearch === true && webSearchMode !== 'off') {
+          const urlMatch = /https?:\/\/[^\s]+/i.exec(input.userMessage);
+          if (urlMatch !== null && input.toolRegistry.has('web_fetch')) {
+            const args = { url: urlMatch[0] };
+            trace.steps = [
+              {
+                id: 'step_1',
+                title: '已自主联网检索',
+                toolName: 'web_fetch',
+                args,
+                riskLevel: input.toolRegistry.getRiskLevel('web_fetch', args),
+                status: 'pending',
+                retries: 0,
+                autoWebSearch: true,
+              },
+            ];
+          } else if (input.toolRegistry.has('web_search')) {
+            const args = { query: input.userMessage };
+            trace.steps = [
+              {
+                id: 'step_1',
+                title: '已自主联网检索',
+                toolName: 'web_search',
+                args,
+                riskLevel: input.toolRegistry.getRiskLevel('web_search', args),
+                status: 'pending',
+                retries: 0,
+                autoWebSearch: true,
+              },
+            ];
+          }
+        }
+        if (trace.steps.length === 0) {
+          trace.degradedToDirectChat = true;
+          trace.summary = '直接回答';
+          trace.totalDurationMs = Date.now() - startedAt;
+          return {
+            handled: false,
+            intent: 'direct_chat',
+            trace: cloneTrace(trace),
+          };
+        }
+      } else {
+        trace.steps = plan.steps
+          .filter(
+            (step) =>
+              webSearchMode !== 'off' ||
+              (step.toolName !== 'web_search' && step.toolName !== 'web_fetch'),
+          )
+          .map((step) =>
+            intentRes.autoWebSearch === true &&
+            (step.toolName === 'web_search' || step.toolName === 'web_fetch')
+              ? { ...step, autoWebSearch: true }
+              : step,
+          );
+        if (trace.steps.length === 0) {
+          trace.degradedToDirectChat = true;
+          trace.summary = '直接回答';
+          trace.totalDurationMs = Date.now() - startedAt;
+          return {
+            handled: false,
+            intent: 'direct_chat',
+            trace: cloneTrace(trace),
+          };
+        }
+        planTruncated = plan.truncated;
       }
-      trace.steps = plan.steps;
-      planTruncated = plan.truncated;
     }
 
     trace.summary = `准备执行 ${trace.steps.length} 步`;
@@ -444,6 +510,7 @@ export class JaiOrchestrator {
 
         let toolOutput: string | null = null;
         let toolSummary: string | undefined;
+        let toolSources: readonly { title: string; url: string }[] | undefined;
         let toolError: string | null = null;
         let toolErrorCode: string | null = null;
 
@@ -454,6 +521,7 @@ export class JaiOrchestrator {
           });
           toolOutput = res.content;
           toolSummary = res.summary;
+          toolSources = res.sources;
         } catch (error) {
           if (error instanceof ToolExecutionError) {
             toolError = error.message;
@@ -476,7 +544,12 @@ export class JaiOrchestrator {
         if (verdict.passed && toolOutput !== null) {
           step.status = 'succeeded';
           step.durationMs = Date.now() - (step.startedAt ?? Date.now());
-          step.summary = toolSummary ?? '已完成';
+          step.summary = step.autoWebSearch
+            ? `已自主联网检索${toolSummary ? ` · ${toolSummary}` : ''}`
+            : (toolSummary ?? '已完成');
+          if (toolSources !== undefined && toolSources.length > 0) {
+            step.sources = toolSources;
+          }
           step.outputPreview = redact(toolOutput.slice(0, 180));
           stepFindings.push(`步骤「${step.title}」(${step.toolName}) 成功：\n${toolOutput}`);
           if (step.toolName === 'cost_summary') {

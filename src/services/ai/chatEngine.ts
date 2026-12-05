@@ -61,6 +61,7 @@ import {
   type JaiCompletionFn,
   type JaiExecutionTrace,
   type JaiSettings,
+  type WebSearchMode,
 } from '@/services/jai/types';
 import { resolveModelForTier } from '@/services/jai/modelTierRouter';
 import type { JaiToolRegistry } from '@/services/jai/toolRegistry';
@@ -145,6 +146,8 @@ export interface ChatEngineRunInput {
    * true 且注册表非空时才会在请求体附带 tools；默认关闭。
    */
   webSearchEnabled?: boolean;
+  /** JAI-01：三态自主联网模式（auto / on / off）。 */
+  webSearchMode?: WebSearchMode;
   /** 工具开始 / 结束时回调（同一 id 两次），供 UI 实时展示。 */
   onToolEvent?: (trace: ToolCallTrace) => void;
   /** JAI-01：智能中枢执行轨迹实时回调。 */
@@ -633,6 +636,7 @@ export class RealChatEngine implements ChatEngine {
             primaryModelLabel: resolved.model.displayName,
             fastModelLabel: jaiSettings.fastModelRef,
             toolRegistry: jaiRegistry,
+            webSearchMode: input.webSearchMode ?? (input.webSearchEnabled ? 'on' : 'auto'),
             complete: jaiComplete,
             signal: input.signal,
             onDelta: input.onDelta,

@@ -1,0 +1,540 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Dimensions,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SymbolView } from 'expo-symbols';
+import { radii, spacing, typography } from '@/constants/theme';
+import { useColorTheme } from '@/hooks/useColorTheme';
+import type { Conversation } from '@/types/chat';
+import type { Id } from '@/types/jarvis-contracts';
+
+/**
+ * 沉浸式首页左侧滑出抽屉（纯 React Native Animated + PanResponder，100% Expo Go 兼容）。
+ *
+ * 布局结构：
+ * - 顶部：粗体 JarvisAI + 圆形搜索按钮（点击原地展开搜索框实时过滤会话）
+ * - 功能入口区（线框图标 + 中文标签）：远程项目、记忆、知识图谱、成本控制
+ * - 会话列表区：置顶（支持长按置顶/取消置顶）+ 最近（当前会话浅灰圆角高亮）
+ * - 底部悬浮双按钮：左下蓝色胶囊「✎ 聊天」 + 右下圆形头像按钮（直达设置页）
+ */
+
+export type DrawerNavTarget = 'remote' | 'memory' | 'jkg' | 'budget' | 'settings';
+
+export interface AppDrawerProps {
+  visible: boolean;
+  onClose: () => void;
+  conversations: readonly Conversation[];
+  currentConversationId: Id | null;
+  pinnedIds: readonly Id[];
+  onSelectConversation: (conversationId: Id) => void;
+  onTogglePin: (conversationId: Id) => void;
+  onNewConversation: () => void;
+  onNavigate: (target: DrawerNavTarget) => void;
+  userInitial: string;
+}
+
+const DRAWER_WIDTH = Math.min(310, Math.round(Dimensions.get('window').width * 0.82));
+
+const NAV_ITEMS: readonly {
+  key: Exclude<DrawerNavTarget, 'settings'>;
+  label: string;
+  symbol: 'folder' | 'brain' | 'point.3.connected.trianglepath.dotted' | 'yensign.circle';
+  fallback: string;
+}[] = [
+  { key: 'remote', label: '远程项目', symbol: 'folder', fallback: '⌘' },
+  { key: 'memory', label: '记忆', symbol: 'brain', fallback: '◎' },
+  {
+    key: 'jkg',
+    label: '知识图谱',
+    symbol: 'point.3.connected.trianglepath.dotted',
+    fallback: '◈',
+  },
+  { key: 'budget', label: '成本控制', symbol: 'yensign.circle', fallback: '¥' },
+];
+
+export function AppDrawer({
+  visible,
+  onClose,
+  conversations,
+  currentConversationId,
+  pinnedIds,
+  onSelectConversation,
+  onTogglePin,
+  onNewConversation,
+  onNavigate,
+  userInitial,
+}: AppDrawerProps) {
+  const theme = useColorTheme();
+  const insets = useSafeAreaInsets();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const translateX = useRef(new Animated.Value(visible ? 0 : -DRAWER_WIDTH)).current;
+  const backdropOpacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(translateX, {
+        toValue: visible ? 0 : -DRAWER_WIDTH,
+        duration: 210,
+        useNativeDriver: true,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: visible ? 1 : 0,
+        duration: 210,
+        useNativeDriver: true,
+      }),
+    ]).start();
+    if (!visible) {
+      setSearchOpen(false);
+      setQuery('');
+    }
+  }, [visible, translateX, backdropOpacity]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          gesture.dx < -14 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onPanResponderMove: (_, gesture) => {
+          if (gesture.dx < 0) {
+            translateX.setValue(Math.max(-DRAWER_WIDTH, gesture.dx));
+          }
+        },
+        onPanResponderRelease: (_, gesture) => {
+          if (gesture.dx < -DRAWER_WIDTH * 0.28 || gesture.vx < -0.45) {
+            onClose();
+          } else {
+            Animated.spring(translateX, {
+              toValue: 0,
+              useNativeDriver: true,
+            }).start();
+          }
+        },
+      }),
+    [onClose, translateX],
+  );
+
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt);
+    if (q.length === 0) {
+      return sorted;
+    }
+    return sorted.filter((conv) => conv.title.toLowerCase().includes(q));
+  }, [conversations, query]);
+
+  const pinnedConversations = useMemo(
+    () => filtered.filter((conv) => pinnedSet.has(conv.id)),
+    [filtered, pinnedSet],
+  );
+  const recentConversations = useMemo(
+    () => filtered.filter((conv) => !pinnedSet.has(conv.id)),
+    [filtered, pinnedSet],
+  );
+
+  if (!visible) {
+    return null;
+  }
+
+  return (
+    <View style={styles.overlay} testID="app-drawer">
+      <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+        <Pressable
+          accessibilityLabel="关闭抽屉"
+          onPress={onClose}
+          style={styles.backdropPress}
+          testID="drawer-backdrop"
+        />
+      </Animated.View>
+
+      <Animated.View
+        {...panResponder.panHandlers}
+        style={[
+          styles.drawer,
+          {
+            backgroundColor: theme.colors.bgElevated,
+            borderRightColor: theme.colors.separator,
+            paddingTop: Math.max(insets.top, spacing.md),
+            paddingBottom: Math.max(insets.bottom, spacing.md),
+            transform: [{ translateX }],
+          },
+        ]}
+      >
+        <View style={styles.header}>
+          <Text style={[styles.brand, { color: theme.colors.text }]}>JarvisAI</Text>
+          <Pressable
+            accessibilityLabel="搜索会话"
+            accessibilityRole="button"
+            onPress={() => {
+              setSearchOpen((prev) => {
+                if (prev) setQuery('');
+                return !prev;
+              });
+            }}
+            style={[
+              styles.searchCircle,
+              {
+                backgroundColor: theme.colors.bgSecondary,
+                borderColor: theme.colors.separator,
+              },
+            ]}
+            testID="drawer-search-button"
+          >
+            <SymbolView
+              fallback={
+                <Text style={[styles.iconFallback, { color: theme.colors.text }]}>⌕</Text>
+              }
+              name="magnifyingglass"
+              size={16}
+              tintColor={theme.colors.text}
+            />
+          </Pressable>
+        </View>
+
+        {searchOpen ? (
+          <View style={styles.searchWrap}>
+            <TextInput
+              autoFocus
+              onChangeText={setQuery}
+              placeholder="搜索历史会话…"
+              placeholderTextColor={theme.colors.textTertiary}
+              style={[
+                styles.searchInput,
+                {
+                  backgroundColor: theme.colors.bgSecondary,
+                  borderColor: theme.colors.separator,
+                  color: theme.colors.text,
+                },
+              ]}
+              testID="drawer-search-input"
+              value={query}
+            />
+          </View>
+        ) : null}
+
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={styles.scroll}
+        >
+          <View style={styles.navSection}>
+            {NAV_ITEMS.map((item) => (
+              <Pressable
+                accessibilityRole="button"
+                key={item.key}
+                onPress={() => {
+                  onClose();
+                  onNavigate(item.key);
+                }}
+                style={({ pressed }) => [
+                  styles.navRow,
+                  pressed && { backgroundColor: theme.colors.bgSecondary },
+                ]}
+                testID={`drawer-nav-${item.key}`}
+              >
+                <SymbolView
+                  fallback={
+                    <Text style={[styles.navIconFallback, { color: theme.colors.text }]}>
+                      {item.fallback}
+                    </Text>
+                  }
+                  name={item.symbol}
+                  size={18}
+                  tintColor={theme.colors.text}
+                />
+                <Text style={[styles.navLabel, { color: theme.colors.text }]}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <View
+            style={[styles.divider, { backgroundColor: theme.colors.separator }]}
+          />
+
+          {pinnedConversations.length > 0 ? (
+            <View style={styles.listSection} testID="drawer-pinned-section">
+              <Text style={[styles.sectionTitle, { color: theme.colors.textTertiary }]}>
+                置顶
+              </Text>
+              {pinnedConversations.map((conv) => {
+                const active = conv.id === currentConversationId;
+                return (
+                  <Pressable
+                    accessibilityHint="长按可取消置顶"
+                    accessibilityRole="button"
+                    key={conv.id}
+                    onLongPress={() => onTogglePin(conv.id)}
+                    onPress={() => {
+                      onSelectConversation(conv.id);
+                      onClose();
+                    }}
+                    style={[
+                      styles.convRow,
+                      active && { backgroundColor: theme.colors.bgSecondary },
+                    ]}
+                    testID={`drawer-conv-${conv.id}`}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.convTitle,
+                        { color: theme.colors.text },
+                        active && styles.convTitleActive,
+                      ]}
+                    >
+                      {conv.title}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+
+          <View style={styles.listSection} testID="drawer-recent-section">
+            <Text style={[styles.sectionTitle, { color: theme.colors.textTertiary }]}>
+              最近
+            </Text>
+            {recentConversations.length === 0 ? (
+              <Text style={[styles.emptyHint, { color: theme.colors.textTertiary }]}>
+                {query.trim().length > 0 ? '没有匹配的会话' : '暂无历史会话'}
+              </Text>
+            ) : (
+              recentConversations.map((conv) => {
+                const active = conv.id === currentConversationId;
+                return (
+                  <Pressable
+                    accessibilityHint="长按可置顶"
+                    accessibilityRole="button"
+                    key={conv.id}
+                    onLongPress={() => onTogglePin(conv.id)}
+                    onPress={() => {
+                      onSelectConversation(conv.id);
+                      onClose();
+                    }}
+                    style={[
+                      styles.convRow,
+                      active && { backgroundColor: theme.colors.bgSecondary },
+                    ]}
+                    testID={`drawer-conv-${conv.id}`}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.convTitle,
+                        { color: theme.colors.text },
+                        active && styles.convTitleActive,
+                      ]}
+                    >
+                      {conv.title}
+                    </Text>
+                  </Pressable>
+                );
+              })
+            )}
+          </View>
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <Pressable
+            accessibilityLabel="新建聊天"
+            accessibilityRole="button"
+            onPress={() => {
+              onNewConversation();
+              onClose();
+            }}
+            style={[
+              styles.newChatPill,
+              { backgroundColor: theme.colors.accent },
+            ]}
+            testID="drawer-new-chat"
+          >
+            <Text style={styles.newChatPillText}>✎ 聊天</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityLabel="打开设置"
+            accessibilityRole="button"
+            onPress={() => {
+              onClose();
+              onNavigate('settings');
+            }}
+            style={[
+              styles.avatarButton,
+              {
+                backgroundColor: theme.colors.bgSecondary,
+                borderColor: theme.colors.separator,
+              },
+            ]}
+            testID="drawer-avatar-settings"
+          >
+            <Text style={[styles.avatarInitial, { color: theme.colors.text }]}>
+              {userInitial}
+            </Text>
+          </Pressable>
+        </View>
+      </Animated.View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    bottom: 0,
+    left: 0,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    zIndex: 40,
+  },
+  backdrop: {
+    backgroundColor: 'rgba(0, 0, 0, 0.36)',
+    bottom: 0,
+    left: 0,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+  },
+  backdropPress: {
+    flex: 1,
+  },
+  drawer: {
+    borderRightWidth: StyleSheet.hairlineWidth,
+    bottom: 0,
+    left: 0,
+    paddingHorizontal: spacing.md,
+    position: 'absolute',
+    top: 0,
+    width: DRAWER_WIDTH,
+  },
+  header: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.xs,
+  },
+  brand: {
+    ...typography.title2,
+    fontWeight: '700',
+  },
+  searchCircle: {
+    alignItems: 'center',
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    height: 36,
+    justifyContent: 'center',
+    width: 36,
+  },
+  iconFallback: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  searchWrap: {
+    marginBottom: spacing.sm,
+  },
+  searchInput: {
+    ...typography.subheadline,
+    borderRadius: radii.medium,
+    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: 38,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+  },
+  scroll: {
+    flex: 1,
+  },
+  navSection: {
+    gap: 2,
+    paddingBottom: spacing.sm,
+  },
+  navRow: {
+    alignItems: 'center',
+    borderRadius: radii.medium,
+    flexDirection: 'row',
+    gap: spacing.sm,
+    minHeight: 42,
+    paddingHorizontal: spacing.sm,
+  },
+  navIconFallback: {
+    fontSize: 16,
+    textAlign: 'center',
+    width: 20,
+  },
+  navLabel: {
+    ...typography.body,
+    fontWeight: '500',
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: spacing.xs,
+  },
+  listSection: {
+    gap: 2,
+    paddingTop: spacing.sm,
+  },
+  sectionTitle: {
+    ...typography.caption,
+    fontWeight: '600',
+    marginBottom: 4,
+    paddingHorizontal: spacing.sm,
+  },
+  convRow: {
+    borderRadius: radii.medium,
+    justifyContent: 'center',
+    minHeight: 40,
+    paddingHorizontal: spacing.sm,
+  },
+  convTitle: {
+    ...typography.subheadline,
+  },
+  convTitleActive: {
+    fontWeight: '600',
+  },
+  emptyHint: {
+    ...typography.caption,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  footer: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: spacing.sm,
+  },
+  newChatPill: {
+    alignItems: 'center',
+    borderRadius: 22,
+    justifyContent: 'center',
+    minHeight: 42,
+    paddingHorizontal: spacing.lg,
+  },
+  newChatPillText: {
+    ...typography.subheadline,
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  avatarButton: {
+    alignItems: 'center',
+    borderRadius: 21,
+    borderWidth: StyleSheet.hairlineWidth,
+    height: 42,
+    justifyContent: 'center',
+    width: 42,
+  },
+  avatarInitial: {
+    ...typography.subheadline,
+    fontWeight: '700',
+  },
+});

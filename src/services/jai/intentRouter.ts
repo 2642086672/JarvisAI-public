@@ -1,4 +1,4 @@
-import type { IntentCategory, JaiCompletionFn } from './types';
+import type { IntentCategory, JaiCompletionFn, WebSearchMode } from './types';
 
 /**
  * JAI-01：三类意图分流器（规则优先 + 轻量模型兜底）。
@@ -10,19 +10,27 @@ import type { IntentCategory, JaiCompletionFn } from './types';
 export interface RuleClassification {
   intent: IntentCategory;
   confident: boolean;
+  autoWebSearch?: boolean;
 }
 
-const PLAN_AND_ACT_PATTERNS: readonly RegExp[] = [
-  /(token|用量|消耗|账单|花了多少|用了多少|成本|费用|预算)/i,
-  /(cost\s*summary|spending|budget\s*status)/i,
-  /(联网|上网)(搜|查|找)/i,
-  /(搜一下|搜索一下|查一下最新|最新消息|实时)/i,
-  /(读取|打开|抓取|总结)(这个|以下)?网页/i,
-  /https?:\/\/[^\s]+/i,
+const COST_PATTERN =
+  /(token|用量|消耗|账单|花了多少|用了多少|成本|费用|预算|cost\s*summary|spending|budget\s*status)/i;
+
+const NON_WEB_PLAN_PATTERNS: readonly RegExp[] = [
+  COST_PATTERN,
   /(电脑|桌面|工作台).*(状态|进度|运行|项目|分支)/i,
   /pc\s*bridge/i,
   /(远程|派发|让电脑).*(执行|运行|处理|跑)/i,
   /先.{1,25}(再|然后).{1,25}/,
+];
+
+const AUTO_WEB_SEARCH_PATTERNS: readonly RegExp[] = [
+  /(今天|今日|昨天|最新|今年|刚刚|刚发布|新闻|热点|天气|气温|股价|股票|市值|汇率|油价|金价|价格|行情|比分|赛程|排名|发布会|最近(发生|有什么|新闻|动态|消息))/i,
+  /\b(latest|today|news|weather|stock|price)\b/i,
+  /(联网|上网)(搜|查|找)/i,
+  /(搜一下|搜索一下|查一下最新|最新消息|实时)/i,
+  /(读取|打开|抓取|总结)(这个|以下)?网页/i,
+  /https?:\/\/[^\s]+/i,
 ];
 
 const MEMORY_QA_PATTERNS: readonly RegExp[] = [
@@ -47,6 +55,15 @@ const SHORT_FOLLOWUP_PATTERN =
 
 export interface ClassifyIntentOptions {
   previousTurnUsedTools?: boolean;
+  webSearchMode?: WebSearchMode;
+}
+
+export function needsAutoWebSearch(userMessage: string): boolean {
+  const text = userMessage.trim();
+  if (text.length === 0) return false;
+  if (COST_PATTERN.test(text)) return false;
+  if (MEMORY_QA_PATTERNS.some((p) => p.test(text))) return false;
+  return AUTO_WEB_SEARCH_PATTERNS.some((p) => p.test(text));
 }
 
 export function classifyIntentByRules(
@@ -58,7 +75,12 @@ export function classifyIntentByRules(
     return { intent: 'direct_chat', confident: true };
   }
 
-  for (const pattern of PLAN_AND_ACT_PATTERNS) {
+  const mode: WebSearchMode = options?.webSearchMode ?? 'auto';
+  if (mode === 'on') {
+    return { intent: 'plan_and_act', confident: true, autoWebSearch: true };
+  }
+
+  for (const pattern of NON_WEB_PLAN_PATTERNS) {
     if (pattern.test(text)) {
       return { intent: 'plan_and_act', confident: true };
     }
@@ -68,6 +90,14 @@ export function classifyIntentByRules(
     if (pattern.test(text)) {
       return { intent: 'memory_qa', confident: true };
     }
+  }
+
+  if (mode === 'auto' && needsAutoWebSearch(text)) {
+    return { intent: 'plan_and_act', confident: true, autoWebSearch: true };
+  }
+
+  if (mode === 'off' && needsAutoWebSearch(text)) {
+    return { intent: 'direct_chat', confident: true };
   }
 
   // 短追问承接上下文：上一轮刚执行过工具时，避免追问「电脑呢」「详细呢」退回 direct_chat。
@@ -101,6 +131,7 @@ export function classifyIntentByRules(
 export interface RouteIntentParams {
   userMessage: string;
   previousTurnUsedTools?: boolean;
+  webSearchMode?: WebSearchMode;
   complete?: JaiCompletionFn;
   signal: AbortSignal;
 }
@@ -108,6 +139,7 @@ export interface RouteIntentParams {
 export interface RouteIntentResult {
   intent: IntentCategory;
   source: 'rule' | 'fast_model' | 'fallback';
+  autoWebSearch?: boolean;
 }
 
 const VALID_INTENTS: ReadonlySet<string> = new Set([
@@ -148,9 +180,14 @@ export async function routeIntent(
 
   const rule = classifyIntentByRules(params.userMessage, {
     previousTurnUsedTools: params.previousTurnUsedTools,
+    webSearchMode: params.webSearchMode,
   });
   if (rule.confident) {
-    return { intent: rule.intent, source: 'rule' };
+    return {
+      intent: rule.intent,
+      source: 'rule',
+      ...(rule.autoWebSearch ? { autoWebSearch: true } : {}),
+    };
   }
 
   if (params.complete === undefined) {

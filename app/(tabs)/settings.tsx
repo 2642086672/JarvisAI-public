@@ -100,7 +100,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <Screen scroll title="设置">
+    <Screen onBack={() => router.navigate('/(tabs)')} scroll title="设置">
       <Pressable
         onPress={() => router.push('/account')}
         style={[styles.profile, { backgroundColor: theme.colors.bgElevated }]}

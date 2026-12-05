@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { spacing, typography } from '@/constants/theme';
 import { useColorTheme } from '@/hooks/useColorTheme';
 import type { ReasoningEffort } from '@/types/chat';
+import type { WebSearchMode } from '@/services/jai/types';
 import { ModelBrandLogo } from './ModelBrandLogo';
 
 /**
@@ -33,6 +34,9 @@ export type ModelReasoningBarProps = {
   /** AGENT-TOOLS-01：联网开关状态；未传回调时不渲染该胶囊。 */
   webSearchEnabled?: boolean;
   onToggleWebSearch?: () => void;
+  /** JAI-01：三态自主联网模式（auto / on / off）。 */
+  webSearchMode?: WebSearchMode;
+  onCycleWebSearchMode?: () => void;
 };
 
 export function ModelReasoningBar({
@@ -42,6 +46,8 @@ export function ModelReasoningBar({
   onOpenModelPicker,
   webSearchEnabled = false,
   onToggleWebSearch,
+  webSearchMode,
+  onCycleWebSearchMode,
 }: ModelReasoningBarProps) {
   const theme = useColorTheme();
   const trimmedName = modelName?.trim() ?? '';
@@ -84,7 +90,73 @@ export function ModelReasoningBar({
         </Text>
       </Pressable>
 
-      {onToggleWebSearch !== undefined ? (
+      {webSearchMode !== undefined && onCycleWebSearchMode !== undefined ? (
+        <Pressable
+          accessibilityLabel={
+            webSearchMode === 'auto'
+              ? '自动联网，点击切换为强制联网'
+              : webSearchMode === 'on'
+                ? '强制联网，点击切换为关闭联网'
+                : '关闭联网，点击切换为自动联网'
+          }
+          accessibilityRole="button"
+          onPress={onCycleWebSearchMode}
+          style={({ pressed }) => [
+            styles.webSearchChip,
+            {
+              backgroundColor:
+                webSearchMode === 'on'
+                  ? theme.colors.accent
+                  : webSearchMode === 'auto'
+                    ? theme.colors.controlBg
+                    : 'transparent',
+              borderColor:
+                webSearchMode === 'off'
+                  ? theme.colors.separator
+                  : theme.colors.accent,
+            },
+            pressed && styles.pressed,
+          ]}
+          testID="web-search-toggle"
+        >
+          <Text
+            maxFontSizeMultiplier={1.2}
+            style={[
+              styles.webSearchIcon,
+              {
+                color:
+                  webSearchMode === 'on'
+                    ? '#FFFFFF'
+                    : webSearchMode === 'auto'
+                      ? theme.colors.accent
+                      : theme.colors.textTertiary,
+              },
+            ]}
+          >
+            🌐
+          </Text>
+          <Text
+            maxFontSizeMultiplier={1.2}
+            style={[
+              styles.webSearchText,
+              {
+                color:
+                  webSearchMode === 'on'
+                    ? '#FFFFFF'
+                    : webSearchMode === 'auto'
+                      ? theme.colors.accent
+                      : theme.colors.textSecondary,
+              },
+            ]}
+          >
+            {webSearchMode === 'auto'
+              ? '自动联网'
+              : webSearchMode === 'on'
+                ? '强制联网'
+                : '关闭联网'}
+          </Text>
+        </Pressable>
+      ) : onToggleWebSearch !== undefined ? (
         <Pressable
           accessibilityLabel={
             webSearchEnabled

@@ -32,6 +32,7 @@ import type {
   JaiApprovalDecision,
   JaiApprovalRequest,
   JaiExecutionTrace,
+  WebSearchMode,
 } from '@/services/jai/types';
 import { deriveConversationTitle } from '@/utils/format';
 import { createId } from '@/utils/id';
@@ -402,6 +403,9 @@ export type ChatState = {
    * 仅内存态，默认关闭；关闭时请求体不携带 tools 字段。
    */
   webSearchEnabled: boolean;
+  /** JAI-01：三态自主联网模式（默认 auto）。 */
+  webSearchMode: WebSearchMode;
+  pinnedConversationIds: readonly Id[];
   /**
    * AGENT-TOOLS-01：每条助手消息的工具调用轨迹。
    * 只保存结构化摘要与来源，不保存原始 JSON。
@@ -453,6 +457,10 @@ export type ChatState = {
     conversationId: Id,
     mode: 'normal' | 'off',
   ) => void;
+  /** JAI-01：设置/轮换三态联网模式；置顶会话。 */
+  setWebSearchMode: (mode: WebSearchMode) => void;
+  cycleWebSearchMode: () => void;
+  togglePinConversation: (conversationId: Id) => void;
   reset: () => void;
 };
 
@@ -660,7 +668,8 @@ export const useChatStore = create<ChatState>((set, get) => {
           memoryContextEnabled,
           projectId: captureScope.projectId,
           reasoningEffort: get().reasoningEffort,
-          webSearchEnabled: get().webSearchEnabled,
+          webSearchEnabled: get().webSearchMode === 'on' || get().webSearchEnabled,
+          webSearchMode: get().webSearchMode,
           onToolEvent: (trace) => {
             if (generation.cancelled || activeGeneration !== generation) {
               return;
@@ -921,6 +930,8 @@ export const useChatStore = create<ChatState>((set, get) => {
     captureNotice: null,
     reasoningEffort: 'default',
     webSearchEnabled: false,
+    webSearchMode: 'auto',
+    pinnedConversationIds: [],
     toolTraces: {},
     jaiTraces: {},
 
@@ -1615,7 +1626,38 @@ export const useChatStore = create<ChatState>((set, get) => {
 
     setReasoningEffort: (value) => set({ reasoningEffort: value }),
 
-    setWebSearchEnabled: (enabled) => set({ webSearchEnabled: enabled }),
+    setWebSearchEnabled: (enabled) =>
+      set({
+        webSearchEnabled: enabled,
+        webSearchMode: enabled ? 'on' : 'off',
+      }),
+    setWebSearchMode: (mode) =>
+      set({
+        webSearchMode: mode,
+        webSearchEnabled: mode === 'on',
+      }),
+    cycleWebSearchMode: () =>
+      set((state) => {
+        const next: WebSearchMode =
+          state.webSearchMode === 'auto'
+            ? 'on'
+            : state.webSearchMode === 'on'
+              ? 'off'
+              : 'auto';
+        return {
+          webSearchMode: next,
+          webSearchEnabled: next === 'on',
+        };
+      }),
+    togglePinConversation: (conversationId) =>
+      set((state) => {
+        const exists = state.pinnedConversationIds.includes(conversationId);
+        return {
+          pinnedConversationIds: exists
+            ? state.pinnedConversationIds.filter((id) => id !== conversationId)
+            : [conversationId, ...state.pinnedConversationIds],
+        };
+      }),
 
     reset: () => {
       cancelActiveGeneration();
@@ -1636,6 +1678,8 @@ export const useChatStore = create<ChatState>((set, get) => {
         captureNotice: null,
         reasoningEffort: 'default',
         webSearchEnabled: false,
+        webSearchMode: 'auto',
+        pinnedConversationIds: [],
         toolTraces: {},
         jaiTraces: {},
       });
