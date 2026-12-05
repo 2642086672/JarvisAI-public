@@ -30,6 +30,8 @@ import subprocess
 import sys
 from typing import Any, Dict, Iterable, List, Optional
 
+from ..adapters.process import hidden_window_kwargs
+
 OVERRIDE_ENV = "JARVIS_DESKTOP_PAIRING_HOSTS"
 
 #: Ranges the console labels explicitly. Everything else is reported as ``other``.
@@ -141,6 +143,7 @@ def _windows_adapter_addresses() -> List[str]:
     try:
         completed = subprocess.run(
             ["ipconfig"],
+            **hidden_window_kwargs(),
             capture_output=True,
             text=True,
             timeout=8,

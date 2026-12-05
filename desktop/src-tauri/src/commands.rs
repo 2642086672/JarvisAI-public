@@ -138,7 +138,7 @@ pub fn toggle(app: &AppHandle) -> Result<CoreStatus, String> {
     Ok(supervisor_snapshot(app))
 }
 
-fn restart(app: &AppHandle) -> Result<CoreStatus, String> {
+pub fn restart(app: &AppHandle) -> Result<CoreStatus, String> {
     {
         let state = app.state::<CoreState>();
         state.set_paused(false);
@@ -181,6 +181,26 @@ pub fn startup_hint(app: AppHandle) -> String {
     } else {
         "内置核心没有运行。可在托盘菜单选择「恢复服务」，或查看日志定位原因。".into()
     }
+}
+
+/// 在系统文件管理器里打开日志目录（托盘「查看日志目录」）。
+///
+/// 只打开核心日志文件所在的目录，路径来自我们自己的日志池，不接收外部输入。
+pub fn open_log_dir(app: &AppHandle) {
+    let state = app.state::<CoreState>();
+    let Some(dir) = state
+        .log_path()
+        .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
+    else {
+        return;
+    };
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    let _ = std::process::Command::new(opener).arg(dir).spawn();
 }
 
 /// 让托盘菜单的文案跟随真实状态。

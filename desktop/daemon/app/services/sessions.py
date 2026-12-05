@@ -328,6 +328,49 @@ _FORBIDDEN_POSIX_PREFIXES = (
 )
 
 
+def _read_only_uri(path: Path) -> str:
+    """``file:`` URI with ``mode=ro`` that SQLite accepts for any Windows/POSIX path.
+
+    A raw ``file:D:\\中文 目录\\opencode.db?mode=ro`` is not a valid URI (drive letter looks like a
+    scheme, spaces and ``%`` are unescaped). :meth:`pathlib.Path.as_uri` yields the canonical
+    percent-encoded ``file:///D:/...`` form.
+    """
+    try:
+        return Path(path).resolve().as_uri() + "?mode=ro"
+    except (ValueError, OSError):
+        return f"file:{Path(path).as_posix()}?mode=ro"
+
+
+def _windows_protected_roots() -> List[str]:
+    """OS directories a project must never be registered under (Windows only).
+
+    Read from the environment first so a non-``C:`` system drive is still covered, with the
+    conventional ``C:`` locations as a floor.
+    """
+    roots: List[str] = []
+    for var in ("SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"):
+        value = os.environ.get(var)
+        if value:
+            roots.append(value)
+    roots += [r"C:\Windows", r"C:\Program Files", r"C:\Program Files (x86)", r"C:\ProgramData"]
+    return roots
+
+
+def _is_windows_protected(resolved: Path) -> bool:
+    """True for a drive/share root or anything inside a Windows system directory."""
+    if os.name != "nt":
+        return False
+    # ``D:\\`` and ``\\\\server\\share\\`` are their own parent: a whole drive is never a project.
+    if resolved.parent == resolved:
+        return True
+    key = os.path.normcase(str(resolved))
+    for root in _windows_protected_roots():
+        base = os.path.normcase(os.path.normpath(root))
+        if key == base or key.startswith(base + os.sep):
+            return True
+    return False
+
+
 def is_safe_project_path(raw_path: str) -> bool:
     """Filter out root, OS/system directories, sensitive dotdirs, and missing paths."""
     text = str(raw_path or "").strip()
@@ -346,6 +389,8 @@ def is_safe_project_path(raw_path: str) -> bool:
         return False
     posix = str(resolved)
     if posix == "/":
+        return False
+    if _is_windows_protected(resolved):
         return False
     home = Path.home().resolve()
     if resolved == home:
@@ -497,7 +542,7 @@ class NativeSessionDiscovery:
         if not self.opencode_db.is_file():
             return None
         try:
-            con = sqlite3.connect(f"file:{self.opencode_db}?mode=ro", uri=True, timeout=1.5)
+            con = sqlite3.connect(_read_only_uri(self.opencode_db), uri=True, timeout=1.5)
             con.row_factory = sqlite3.Row
             return con
         except sqlite3.Error:

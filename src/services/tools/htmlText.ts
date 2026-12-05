@@ -79,9 +79,15 @@ export function truncateText(text: string, maxChars: number): string {
   return `${text.slice(0, maxChars)}\n…（内容已截断）`;
 }
 
+const TAG_BREAKOUT_PATTERN = new RegExp(
+  `<(\\/?\\s*${UNTRUSTED_RESULT_TAG}\\b)`,
+  'gi',
+);
+
 /** 统一的可信边界：网页 / 搜索结果必须以不可信数据块回传模型。 */
 export function wrapUntrustedResult(body: string): string {
-  return `<${UNTRUSTED_RESULT_TAG} trust="untrusted-data">\n${body}\n</${UNTRUSTED_RESULT_TAG}>`;
+  const safeBody = body.replace(TAG_BREAKOUT_PATTERN, '&lt;$1');
+  return `<${UNTRUSTED_RESULT_TAG} trust="untrusted-data">\n${safeBody}\n</${UNTRUSTED_RESULT_TAG}>`;
 }
 
 function normalizeUrl(raw: string): string | null {

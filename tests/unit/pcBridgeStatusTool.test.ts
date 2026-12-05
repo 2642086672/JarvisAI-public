@@ -11,7 +11,7 @@ import {
   type SecureKeyValueStore,
 } from '@/services/security/apiKeyStore';
 import type { ProviderRepository } from '@/services/repositories/contracts';
-import { ToolExecutionError, type ToolExecutionContext } from '@/types/tools';
+import { ToolExecutionError, toolLabelFor, type ToolExecutionContext } from '@/types/tools';
 
 const BASE = 'http://192.168.1.10:8788';
 const TOKEN = 'status-token-SECRET-7777';
@@ -149,5 +149,9 @@ describe('pc_bridge_status 只读工具', () => {
     await store.savePcBridgeToken(TOKEN);
     setPcBridgeTokenStore(store);
     expect(await resolvePcBridgeConnection(configOnly)).toEqual({ baseUrl: BASE, token: TOKEN });
+  });
+
+  it('maps pc_bridge_status to a human-readable Chinese label', () => {
+    expect(toolLabelFor(PC_BRIDGE_STATUS_TOOL_NAME)).toBe('读取电脑状态');
   });
 });

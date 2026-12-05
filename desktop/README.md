@@ -17,11 +17,11 @@ desktop/
 | 关注点 | macOS / POSIX | Windows |
 | --- | --- | --- |
 | 平台标识 | `app/sysinfo.py: platform_name()` → `darwin` | → `win32`（`platform_label()` 给人类可读的 `Windows`） |
-| 进程组 | `start_new_session=True` + `os.killpg` | `CREATE_NEW_PROCESS_GROUP` + `taskkill /PID <pid> /T /F` |
+| 进程组 | `start_new_session=True` + `os.killpg` | `CREATE_NEW_PROCESS_GROUP \| CREATE_NO_WINDOW` + `taskkill /PID <pid> /T /F`（后台无黑框） |
 | CLI 探测 | `PATH` + 可执行位 + shebang | `PATH` + `PATHEXT`（`.exe/.cmd/.bat/.ps1`）+ 每用户安装目录 |
 | 子进程编码 | 继承 UTF-8 locale | 强制 `PYTHONIOENCODING=utf-8`、`PYTHONUTF8=1`、`PYTHONLEGACYWINDOWSSTDIO=0` |
 | CC Switch 只读 URI | `file:///home/...?mode=ro` | `file:///C:/...?mode=ro`（盘符不能落进 scheme） |
-| 监听地址 | 默认回环，跨设备走 SSH 隧道 | 默认 `0.0.0.0`（手机扫码需要），可用 `-BindHost 127.0.0.1` 收回 |
+| 监听地址 | 默认回环，跨设备走 SSH 隧道；`--lan` 才监听 `0.0.0.0` | 默认回环 `127.0.0.1`；`-Lan`（等价 `-BindHost 0.0.0.0`）才开放给手机扫码，显式 `-BindHost` 优先 |
 
 ---
 
@@ -189,7 +189,30 @@ npm run typecheck && npm run build    # 产物 desktop/web/dist
 
 ---
 
-## 6. 已知边界（如实说明）
+## 6. Windows 原生客户端（Tauri 2 + 内置后端）
+
+```powershell
+# 一键构建：前端 -> 资源打包 -> NSIS 安装包 -> 隔离冒烟测试
+powershell -ExecutionPolicy Bypass -File .\desktop\win\build-win-app.ps1
+
+# 常用参数
+#   -SkipInstall   复用已有 node_modules / site-packages，跳过安装
+#   -LanSmoke      额外跑一次 LAN 模式（0.0.0.0）冒烟
+#   -EmbedPython   内置官方 Python embeddable，目标机器零 Python 也能运行
+#   -SmokeOnly     只做资源打包与冒烟，不跑慢速的 Rust 构建
+```
+
+* **资源布局**（与 `jarvis-desktop.exe` 同级）：`daemon\app`、`web\dist`、`site-packages`，可选 `python\python.exe`。
+  NSIS 安装包构建完就封死，所以资源必须**先**置入 `src-tauri\target\win-stage`，再通过 `--config` 覆盖文件声明给 Tauri，
+  `tauri.conf.json` 本身不改（不影响 macOS）。
+* **Python 查找顺序**（`src-tauri/src/supervisor.rs`）：`JARVIS_DESKTOP_PYTHON` → `<资源>\python\python.exe` → `daemon\.venv` → `PATH` 上的真 `python.exe`（跳过 Microsoft Store 占位符）→ `py -3`。
+* **无黑框**：外壳以 `CREATE_NO_WINDOW` 拉起守护进程；守护进程再拉起的 Agent / `git` / `taskkill` 同样带 `CREATE_NO_WINDOW`。
+* **托盘**：关窗口 = 隐藏到托盘；菜单有状态 / 打开主窗口 / 暂停·恢复 / 重启核心服务 / 查看日志目录 / 退出；退出时 `taskkill /T /F` 回收整棵进程树。
+* 安装包未签名，首次运行 SmartScreen 会提示；安装程序不写入任何令牌，令牌只在 `%USERPROFILE%\.jarvis-desktop\token`。
+
+---
+
+## 7. 已知边界（如实说明）
 
 * `codex` / `claude` CLI 在本机未安装时，适配器状态为 `missing`，只能做发现与降级展示，无法实跑；测试用假 CLI 覆盖了引擎逻辑。
 * 模型管理只做**目录与计价元数据**管理，不代发起 LLM 请求（V1 不接管调用链，避免与 CC Switch 抢配置）。

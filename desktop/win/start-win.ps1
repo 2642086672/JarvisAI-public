@@ -15,8 +15,12 @@
     Listen port. Default 7890.
 
 .PARAMETER BindHost
-    Listen address. Default 0.0.0.0 (LAN + phone pairing). Use 127.0.0.1 to keep
-    the console local-only; QR pairing then requires a Tailscale/other route.
+    Listen address. Default 127.0.0.1 (local console only). Use -Lan (or 0.0.0.0) for LAN +
+    phone QR pairing. An explicit -BindHost always wins over -Lan.
+
+.PARAMETER Lan
+    Shortcut for -BindHost 0.0.0.0: sets JARVIS_DESKTOP_ALLOW_LAN=1 so a phone on the same
+    Wi-Fi can pair over QR. Mirrors `start-mac.sh --lan`.
 
 .PARAMETER Rebuild
     Force a fresh `npm run build` even when dist\index.html already exists.
@@ -43,7 +47,8 @@
 [CmdletBinding()]
 param(
     [int]$Port = $(if ($env:JARVIS_DESKTOP_PORT) { [int]$env:JARVIS_DESKTOP_PORT } else { 7890 }),
-    [string]$BindHost = $(if ($env:JARVIS_DESKTOP_BIND_HOST) { $env:JARVIS_DESKTOP_BIND_HOST } else { '0.0.0.0' }),
+    [string]$BindHost = $(if ($env:JARVIS_DESKTOP_BIND_HOST) { $env:JARVIS_DESKTOP_BIND_HOST } else { '127.0.0.1' }),
+    [switch]$Lan,
     [switch]$Rebuild,
     [switch]$Foreground,
     [switch]$NoOpen,
@@ -52,6 +57,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+# -Lan is a convenience for 0.0.0.0; an explicit -BindHost keeps priority.
+if ($Lan -and -not $PSBoundParameters.ContainsKey('BindHost')) { $BindHost = '0.0.0.0' }
+
+# Never send the loopback health probe / network-candidates call through a system proxy
+# (Clash, v2ray...): a proxy answers 502 for 127.0.0.1 and the daemon looks dead.
+[System.Net.WebRequest]::DefaultWebProxy = New-Object System.Net.WebProxy
 
 # ------------------------------------------------------------------ presentation
 function Say([string]$Message) { Write-Host "[jarvis] $Message" -ForegroundColor Cyan }
@@ -177,6 +189,9 @@ $env:JARVIS_DESKTOP_HOME = $JarvisHome
 $env:JARVIS_DESKTOP_PORT = "$Port"
 $env:JARVIS_DESKTOP_BIND_HOST = $BindHost
 $env:JARVIS_DESKTOP_LOG_LEVEL = if ($env:JARVIS_DESKTOP_LOG_LEVEL) { $env:JARVIS_DESKTOP_LOG_LEVEL } else { 'info' }
+# GBK console code pages break non-ASCII output of the daemon and of every agent it spawns.
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
 if ($BindHost -ne '127.0.0.1' -and $BindHost -ne 'localhost' -and $BindHost -ne '::1') {
     $env:JARVIS_DESKTOP_ALLOW_LAN = '1'
 } else {
@@ -231,8 +246,9 @@ $Proc = Start-Process -FilePath $VenvPy `
     -RedirectStandardError $StdErr `
     -PassThru
 $Proc.Id | Out-File -FilePath $PidFile -Encoding ascii -NoNewline
-Set-Content -Path $LogFile -Value '' -ErrorAction SilentlyContinue
-Add-Content -Path $LogFile -Value "# started $(Get-Date -Format o) pid=$($Proc.Id) host=$BindHost port=$Port" -ErrorAction SilentlyContinue
+# PS 5.1 Set-Content/Add-Content default to the ANSI code page; write UTF-8 without BOM.
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($LogFile, "# started $(Get-Date -Format o) pid=$($Proc.Id) host=$BindHost port=$Port`r`n", $Utf8NoBom)
 
 if (-not (Wait-ForHealth -Port $Port)) {
     Warn "守护进程未在 15 秒内就绪，最近日志："

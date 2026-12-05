@@ -146,6 +146,8 @@ export function toolLabelFor(name: string): string {
       return '联网搜索';
     case 'web_fetch':
       return '读取网页';
+    case 'pc_bridge_status':
+      return '读取电脑状态';
     case NATIVE_SEARCH_TRACE_NAME:
       return '阿里云原生联网（Beta）';
     default:

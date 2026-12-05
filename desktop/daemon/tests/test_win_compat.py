@@ -316,3 +316,77 @@ def test_private_file_mode_is_tolerated_where_posix_bits_do_not_exist(tmp_path: 
         assert secret.read_text(encoding="utf-8") == "abc"
     else:
         assert secret.stat().st_mode & 0o777 == 0o600
+
+
+# --------------------------------------------------- windowless children (v2.1 native app)
+def test_hidden_window_kwargs_only_exist_on_windows() -> None:
+    from app.adapters.process import CREATE_NO_WINDOW, hidden_window_kwargs
+
+    kwargs = hidden_window_kwargs()
+    if WINDOWS:
+        assert kwargs["creationflags"] & CREATE_NO_WINDOW
+    else:
+        assert kwargs == {}
+
+
+def test_popen_kwargs_adds_no_window_to_the_process_group_flag() -> None:
+    from app.adapters.process import CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW
+
+    # Spelled out as literals so the constants cannot silently drift from Win32.
+    assert CREATE_NEW_PROCESS_GROUP == 0x00000200
+    assert CREATE_NO_WINDOW == 0x08000000
+    if WINDOWS:
+        flags = popen_kwargs()["creationflags"]
+        assert flags & CREATE_NEW_PROCESS_GROUP
+        assert flags & CREATE_NO_WINDOW
+
+
+# ---------------------------------------------- read-only SQLite on awkward Windows paths
+@pytest.mark.parametrize("folder", ["plain", "with space", "中文目录", "100%real#dir"])
+def test_read_only_uri_opens_databases_in_awkward_directories(tmp_path: Path, folder: str) -> None:
+    directory = tmp_path / folder
+    directory.mkdir()
+    db_path = directory / "opencode.db"
+    seed = sqlite3.connect(db_path)
+    seed.execute("CREATE TABLE t (v TEXT)")
+    seed.execute("INSERT INTO t VALUES ('ok')")
+    seed.commit()
+    seed.close()
+
+    from app.services.sessions import _read_only_uri
+
+    con = sqlite3.connect(_read_only_uri(db_path), uri=True)
+    try:
+        assert con.execute("SELECT v FROM t").fetchone()[0] == "ok"
+        with pytest.raises(sqlite3.OperationalError):
+            con.execute("INSERT INTO t VALUES ('write must fail')")
+    finally:
+        con.close()
+
+
+# --------------------------------------------- project-path filter for system directories
+@pytest.mark.skipif(not WINDOWS, reason="Windows system directories")
+def test_windows_system_directories_and_drive_roots_are_never_projects(tmp_path: Path) -> None:
+    from app.services.sessions import is_safe_project_path
+
+    windir = os.environ.get("SystemRoot", r"C:\Windows")
+    assert is_safe_project_path(windir) is False
+    assert is_safe_project_path(os.path.join(windir, "System32")) is False
+    assert is_safe_project_path(Path(windir).anchor) is False
+    assert is_safe_project_path(Path(tmp_path).anchor) is False
+    for var in ("ProgramFiles", "ProgramFiles(x86)", "ProgramData"):
+        value = os.environ.get(var)
+        if value and os.path.isdir(value):
+            assert is_safe_project_path(value) is False, var
+    # A normal workspace stays allowed.
+    assert is_safe_project_path(str(tmp_path)) is True
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows credential directories")
+def test_user_ssh_directory_is_not_a_project(tmp_path: Path, monkeypatch) -> None:
+    from app.services import sessions
+
+    fake_home = tmp_path / "home"
+    (fake_home / ".ssh").mkdir(parents=True)
+    monkeypatch.setattr(sessions.Path, "home", classmethod(lambda cls: fake_home))
+    assert sessions.is_safe_project_path(str(fake_home / ".ssh")) is False
